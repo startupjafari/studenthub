@@ -41,12 +41,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Режим: seed (долить) / cleanup (удалить прогон по метке)'
+        description: 'Режим: seed (долить) / cleanup (удалить прогон по метке) / stickers (набор стикеров StudentHub)'
         type: choice
         default: seed
         options:
           - seed
           - cleanup
+          - stickers
       tag:
         description: 'Метка прогона. Пусто = seed-<номер запуска>. Для cleanup — обязательна'
         type: string
@@ -140,6 +141,16 @@ jobs:
           RUN_TAG="${TAG:-seed-${GITHUB_RUN_NUMBER}}"
           [[ "$RUN_TAG" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || {
             echo "::error::tag: допустимы буквы, цифры, точка, дефис и подчёркивание (до 64 знаков)." >&2; exit 1; }
+
+          # Набор стикеров StudentHub: картинки из prisma/seed/stickers/ — в бакет чатов,
+          # опубликованный набор «studenthub». Повторный прогон докладывает только
+          # недостающее; пароли и форма вузов не нужны.
+          if [ "$MODE" = "stickers" ]; then
+            echo "SEED_MODE=stickers" >> "$GITHUB_ENV"
+            echo "SEED_TAG=$RUN_TAG" >> "$GITHUB_ENV"
+            echo "Режим: набор стикеров StudentHub"
+            exit 0
+          fi
 
           if [ "$MODE" = "cleanup" ]; then
             if [ "$CONFIRM" != "$RUN_TAG" ]; then
@@ -298,7 +309,12 @@ jobs:
           MINIO_USE_SSL: ${{ secrets.MINIO_USE_SSL }}
           MINIO_ACCESS_KEY: ${{ secrets.MINIO_ACCESS_KEY }}
           MINIO_SECRET_KEY: ${{ secrets.MINIO_SECRET_KEY }}
-        run: pnpm db:seed
+        run: |
+          if [ "$SEED_MODE" = "stickers" ]; then
+            pnpm db:seed:stickers
+          else
+            pnpm db:seed
+          fi
 
       # Что в итоге в базе — цифрами, а не «прогон зелёный». Считается по факту, из той же
       # базы: расхождение с ожиданием видно сразу, не дожидаясь входа в интерфейс.
