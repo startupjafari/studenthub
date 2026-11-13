@@ -106,6 +106,8 @@ final class MessageListViewController: UIViewController {
     /// Замеренные высоты строк — общие для всех открытий переписки: второй раз та же
     /// история листается с точными высотами.
     private static let measuredHeights = MessageHeightCache()
+    /// Поправка оценки высоты по замерам — общая, как и кеш.
+    private static var calibration = MessageHeightCalibration()
     private var lastPageRequest: CFTimeInterval = 0
     private var hasContent = false
     private var lastBoundsHeight: CGFloat = 0
@@ -610,7 +612,15 @@ final class MessageListViewController: UIViewController {
             return CGFloat(known)
         }
         guard let item = itemsByID[id] else { return 44 }
-        return CGFloat(MessageHeightEstimate.estimate(estimateInput(for: item), metrics: Self.estimateMetrics(width: width)))
+        let (raw, kind) = rawEstimate(for: item, width: width)
+        return CGFloat(Self.calibration.adjusted(raw, kind: kind))
+    }
+
+    /// Оценка по формуле без поправки и вид строки для самонастройки.
+    private func rawEstimate(for item: MessageTimeline.Item, width: CGFloat) -> (Double, MessageHeightCalibration.Kind) {
+        let input = estimateInput(for: item)
+        let kind = MessageHeightCalibration.kind(hasMedia: input.media != nil, hasText: input.textLength > 0)
+        return (MessageHeightEstimate.estimate(input, metrics: Self.estimateMetrics(width: width)), kind)
     }
 
     /// Ячейка измерила себя — запоминаем: в следующий раз строка встанет сразу своей высоты.
@@ -618,6 +628,29 @@ final class MessageListViewController: UIViewController {
         guard let id = dataSource?.itemIdentifier(for: indexPath),
             let key = heightKey(id: id, width: collectionView.bounds.width)
         else { return }
+        // Первый замер строки учит оценку: насколько формула ошиблась для такого вида строк.
+        if Self.measuredHeights.height(for: key) == nil, let item = itemsByID[id] {
+            let (raw, kind) = rawEstimate(for: item, width: collectionView.bounds.width)
+            Self.calibration.record(estimate: raw, measured: Double(height), kind: kind)
+            #if DEBUG
+                let input = estimateInput(for: item)
+                let body = UIFont.preferredFont(forTextStyle: .body)
+                let width = collectionView.bounds.width
+                let cell = collectionView.cellForItem(at: indexPath)
+                // Высота текста настоящим шрифтом на нескольких ширинах — подобрать ширину
+                // текста в пузыре по замерам.
+                let texts = [0.60, 0.65, 0.70, 0.75].map { share -> Int in
+                    let rect = (item.message.content as NSString).boundingRect(
+                        with: CGSize(width: width * share, height: .greatestFiniteMagnitude),
+                        options: [.usesLineFragmentOrigin, .usesFontLeading],
+                        attributes: [.font: body],
+                        context: nil
+                    )
+                    return Int(rect.height.rounded(.up))
+                }
+                ScrollProbe.note("ROW own=\(item.isOwn) t=\(input.textLength) nl=\(input.lineBreaks) media=\(Int(input.media?.height ?? 0)) files=\(input.otherAttachments) reply=\(input.hasReply) name=\(input.showsName) react=\(input.hasReactions) last=\(input.isLastInGroup) text60=\(texts[0]) text65=\(texts[1]) text70=\(texts[2]) text75=\(texts[3]) est=\(Int(raw)) measured=\(Int(height)) width=\(Int(width)) line=\(Int(body.lineHeight)) safe=\(Int(cell?.safeAreaInsets.top ?? -1)) margin=\(Int(cell?.contentView.subviews.first?.layoutMargins.top ?? -1))")
+            #endif
+        }
         Self.measuredHeights.store(Double(height), for: key)
     }
 
@@ -679,9 +712,12 @@ final class MessageListViewController: UIViewController {
     }
 
     private func configureDataSource() {
-        let cell = UICollectionView.CellRegistration<UICollectionViewListCell, String> {
+        let cell = UICollectionView.CellRegistration<MessageCell, String> {
             [weak self] cell, _, id in
             guard let item = self?.itemsByID[id] else { return }
+            #if DEBUG
+                cell.probeText = "t=\(item.message.content.count) own=\(item.isOwn)"
+            #endif
             cell.contentConfiguration = UIHostingConfiguration {
                 MessageBubbleView(
                     item: item,
@@ -696,11 +732,14 @@ final class MessageListViewController: UIViewController {
                         self?.onAction?(action, item.message)
                     }
                 }
+                // Безопасная зона не для пузыря — см. `ignoresSafeAreaInMargins`.
+                .ignoresSafeArea()
             }
             // Как в Telegram: пузыри почти у краёв экрана, внутри группы — вплотную.
             .margins(.horizontal, Spacing.md)
             .margins(.vertical, item.isLastInGroup ? 5 : 1)
             cell.backgroundConfiguration = .clear()
+            cell.ignoresSafeAreaInMargins()
         }
 
         // Обычная ячейка, не строка списка: у прилипшего заголовка списка система рисует
@@ -715,6 +754,7 @@ final class MessageListViewController: UIViewController {
                 DaySeparatorView(day: day) { [weak self] in self?.onDayTap?(day) }
             }
             .margins(.all, 0)
+            view.ignoresSafeAreaInMargins()
             view.automaticallyUpdatesBackgroundConfiguration = false
             view.backgroundConfiguration = .clear()
             view.backgroundColor = .clear
@@ -1471,5 +1511,45 @@ final class MessageListLayout: UICollectionViewCompositionalLayout {
         context.contentOffsetAdjustment = CGPoint(x: 0, y: max(delta, -(offset + inset.top)))
         ScrollProbe.note("remeasure above top \(Int(original.frame.height)) -> \(Int(preferred.frame.height)) adjust=\(Int(context.contentOffsetAdjustment.y))")
         return context
+    }
+}
+
+/// Ячейка пузыря. В отладочной сборке пишет в датчик, что видит при самозамере.
+final class MessageCell: UICollectionViewListCell {
+    #if DEBUG
+        var probeText = ""
+
+        override func preferredLayoutAttributesFitting(
+            _ attributes: UICollectionViewLayoutAttributes
+        ) -> UICollectionViewLayoutAttributes {
+            let result = super.preferredLayoutAttributesFitting(attributes)
+            let host = contentView.subviews.first
+            let fitting = host?.systemLayoutSizeFitting(
+                CGSize(width: attributes.frame.width, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            )
+            let offset = (superview as? UIScrollView)?.contentOffset.y ?? -1
+            ScrollProbe.note(
+                "CELL \(probeText) y=\(Int(attributes.frame.minY)) off=\(Int(offset)) h \(Int(attributes.frame.height))->\(Int(result.frame.height)) host=\(Int(fitting?.height ?? -1)) safe=\(Int(safeAreaInsets.top))/\(Int(safeAreaInsets.bottom)) cvMargins=\(Int(contentView.layoutMargins.top))/\(Int(contentView.layoutMargins.bottom)) hostSafe=\(Int(host?.safeAreaInsets.top ?? -1)) hostMargins=\(Int(host?.layoutMargins.top ?? -1))/\(Int(host?.layoutMargins.bottom ?? -1)) hosts=\(contentView.subviews.count) window=\(window != nil)"
+            )
+            return result
+        }
+    #endif
+}
+
+private extension UICollectionViewCell {
+    /// Поля содержимого — только заданные `UIHostingConfiguration.margins`, без безопасной
+    /// зоны. По умолчанию UIKit добавляет к полям часть ячейки, зашедшую под шапку: строка,
+    /// въезжающая сверху при прокрутке, мерилась выше на перекрытие (до 113 pt — замер на
+    /// устройстве: однострочный пузырь 165 pt вместо 52), а выехав из-под шапки,
+    /// перемерялась — лента скакала. Звать после установки `contentConfiguration`: её
+    /// представление создаётся тогда.
+    func ignoresSafeAreaInMargins() {
+        insetsLayoutMarginsFromSafeArea = false
+        contentView.insetsLayoutMarginsFromSafeArea = false
+        for view in contentView.subviews {
+            view.insetsLayoutMarginsFromSafeArea = false
+        }
     }
 }

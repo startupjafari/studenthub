@@ -200,3 +200,37 @@ struct MessageStackGeometry {
         contentHeight = y
     }
 }
+
+/// Самонастройка оценки высоты (продолжение шага 2.5): на каждом первом замере строки
+/// оценка сравнивается с настоящей высотой, и поправочный множитель по виду строки
+/// сдвигается к их отношению. Шрифты, поля пузыря и ширина ленты на устройстве не
+/// угадываются формулой — множитель их выучивает за первые десятки строк.
+struct MessageHeightCalibration {
+    enum Kind: Hashable { case text, media, mixed }
+
+    /// Насколько быстро множитель идёт к новому отношению: 0,2 — за ~10 замеров.
+    var rate = 0.2
+    private(set) var factors: [Kind: Double] = [:]
+
+    static func kind(hasMedia: Bool, hasText: Bool) -> Kind {
+        switch (hasMedia, hasText) {
+        case (true, true): return .mixed
+        case (true, false): return .media
+        default: return .text
+        }
+    }
+
+    mutating func record(estimate: Double, measured: Double, kind: Kind) {
+        guard estimate > 1, measured > 1 else { return }
+        // Отношение ограничено: одна странная строка (огромная таблица в тексте) не должна
+        // перекосить оценку всех остальных. По замерам на устройстве формула ошибается в
+        // пределах ±30 %, всё дальше — чужая ошибка (как отступ шапки в замере ячейки).
+        let ratio = min(max(measured / estimate, 0.5), 2)
+        let current = factors[kind] ?? 1
+        factors[kind] = current + (ratio - current) * rate
+    }
+
+    func adjusted(_ estimate: Double, kind: Kind) -> Double {
+        (estimate * (factors[kind] ?? 1)).rounded(.up)
+    }
+}

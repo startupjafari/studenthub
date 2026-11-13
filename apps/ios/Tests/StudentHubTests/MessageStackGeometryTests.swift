@@ -95,4 +95,23 @@ final class MessageStackGeometryTests: XCTestCase {
         XCTAssertEqual(MessageHeightEstimate.estimate(photo, metrics: metrics), 14 + 180 + 2)
         XCTAssertEqual(MessageHeightEstimate.estimate(reacted, metrics: metrics), short + 30)
     }
+
+    /// Самонастройка: после серии замеров оценка подходит к настоящей высоте, выброс её
+    /// не перекашивает, виды строк учатся отдельно.
+    func testCalibrationLearnsPerKind() {
+        var calibration = MessageHeightCalibration()
+        for _ in 0..<30 { calibration.record(estimate: 100, measured: 150, kind: .text) }
+
+        XCTAssertEqual(calibration.adjusted(100, kind: .text), 150, accuracy: 2)
+        XCTAssertEqual(calibration.adjusted(100, kind: .media), 100)
+
+        calibration.record(estimate: 10, measured: 10_000, kind: .media)
+        XCTAssertLessThanOrEqual(calibration.adjusted(100, kind: .media), 100 * (1 + 0.2 * 1) + 1)
+    }
+
+    func testCalibrationKind() {
+        XCTAssertEqual(MessageHeightCalibration.kind(hasMedia: true, hasText: true), .mixed)
+        XCTAssertEqual(MessageHeightCalibration.kind(hasMedia: true, hasText: false), .media)
+        XCTAssertEqual(MessageHeightCalibration.kind(hasMedia: false, hasText: true), .text)
+    }
 }
