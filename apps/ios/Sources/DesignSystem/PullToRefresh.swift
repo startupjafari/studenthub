@@ -161,6 +161,16 @@ final class PullTuner: NSObject {
     /// Верх поля поиска в окне, когда список не оттянут: от него меряется пустота, которая
     /// на iOS 26 открывается над полем, — поле едет вниз вместе со списком.
     private var restSearchTop: CGFloat?
+    /// Датчик дрожания поиска (только Debug, `SH_SEARCH_PROBE=1`).
+    private let probe = SearchJitterProbe()
+    /// Отладка: без доводки поля поиска после отпускания — для сравнения в замере.
+    private static let searchGuardDisabled: Bool = {
+        #if DEBUG
+            ProcessInfo.processInfo.environment["SH_PULL_NO_SEARCH_GUARD"] == "1"
+        #else
+            false
+        #endif
+    }()
 
     static func install(on scrollView: UIScrollView, signal: PullRefreshSignal) {
         if let tuner = objc_getAssociatedObject(scrollView, &key) as? PullTuner {
@@ -234,6 +244,11 @@ final class PullTuner: NSObject {
 
     private func update() {
         guard let scrollView, !isClamping else { return }
+        if SearchJitterProbe.isEnabled {
+            resolveSearchBar()
+            let barTop = searchBar.flatMap { bar in bar.window.map { bar.convert(CGPoint.zero, to: $0).y } }
+            probe.record(offset: scrollView.contentOffset.y, inset: scrollView.adjustedContentInset.top, barTop: barTop)
+        }
         let control = scrollView.refreshControl
         let refreshing = isRefreshing
         // Отступ шапки берём живым всегда, кроме пальца на списке (большой заголовок
@@ -347,6 +362,12 @@ final class PullTuner: NSObject {
     /// - бросили список к верху при спрятанном поле — он доезжает до верха и встаёт,
     ///   поле остаётся спрятанным (раньше инерция открывала его сама).
     @objc private func panChanged(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began: probe.begin()
+        case .ended, .cancelled: probe.end(in: scrollView?.window)
+        default: break
+        }
+        guard !Self.searchGuardDisabled else { return }
         guard pan.state == .ended, let scrollView, !isRefreshing, searchBarHeight > 0,
             let collapsed = collapsedInset, let expanded = expandedInset, expanded > collapsed + 1
         else { return }

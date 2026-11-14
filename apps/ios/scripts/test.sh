@@ -17,6 +17,8 @@
 #   perf         StudentHubPerfTests — запуск, прокрутка, переходы; сверка с baseline
 #   scroll       только замер плавности ленты переписки (ScrollSmoothnessTests): строки
 #                SCROLL_REPORT в сводке, сравнение положений раскладки в одном прогоне
+#   search       замер дрожания поля поиска в шапке при медленном жесте
+#                (SearchJitterUITests): строки SEARCH_PROBE в сводке
 #   bench        тот же замер без XCUITest: приложение ставится и запускается `simctl`,
 #                чат открывается сам, лента листает себя сама (ScrollBenchmark); строки
 #                SCROLL_BENCH в сводке. Раннер UI-тестов включает доступность и опрашивает
@@ -50,7 +52,7 @@ for arg in "$@"; do
     build) BUILD_ONLY=1 ;;
     pr) SUITES+=(unit snapshot ui) ;;
     full) SUITES+=(unit snapshot ui-extended perf) ;;
-    unit | snapshot | ui | ui-extended | perf | scroll | bench) SUITES+=("$arg") ;;
+    unit | snapshot | ui | ui-extended | perf | scroll | bench | search) SUITES+=("$arg") ;;
     -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "Неизвестный набор: $arg" >&2; exit 2 ;;
   esac
@@ -153,7 +155,7 @@ run_suite() {
   mkdir -p "$artifacts"
 
   local video_pid=""
-  if [[ "$suite" == ui* || "$suite" == perf || "$suite" == scroll ]]; then
+  if [[ "$suite" == ui* || "$suite" == perf || "$suite" == scroll || "$suite" == search ]]; then
     # Видео прогона: --force перезаписывает, SIGINT корректно закрывает файл.
     xcrun simctl io "$UDID" recordVideo --codec h264 --force "$artifacts/run.mp4" >/dev/null 2>&1 &
     video_pid=$!
@@ -165,7 +167,10 @@ run_suite() {
   # Окружение раннеру — с префиксом TEST_RUNNER_ (xcodebuild снимает его сам).
   local perf=0
   [[ "$suite" == perf || "$suite" == scroll ]] && perf=1
+  local jitter=0
+  [[ "$suite" == search ]] && jitter=1
   env TEST_RUNNER_SNAPSHOT_STRICT=1 \
+    TEST_RUNNER_SH_SEARCH_JITTER="$jitter" \
     TEST_RUNNER_SH_PERF="$perf" \
     TEST_RUNNER_SH_PERF_FLAGS="${SH_PERF_FLAGS:-}" \
     TEST_RUNNER_SNAPSHOT_RECORD="$RECORD" \
@@ -189,6 +194,16 @@ run_suite() {
     >/dev/null 2>&1 || true
 
   python3 "$ROOT/scripts/xcresult_summary.py" "$result" "$suite" >>"$OUTPUT/summary.md" || true
+
+  # Замер дрожания поиска (`SearchJitterUITests`) — так же строками.
+  if grep -q 'SEARCH_PROBE variant=' "$artifacts/xcodebuild.log"; then
+    {
+      echo "### Дрожание поиска ($suite)"
+      echo '```'
+      grep -o 'SEARCH_PROBE variant=.*' "$artifacts/xcodebuild.log" | awk '!seen[$0]++'
+      echo '```'
+    } >>"$OUTPUT/summary.md"
+  fi
 
   # Замер плавности (`ScrollSmoothnessTests`) печатает итог строками — в сводку как есть.
   if grep -q 'SCROLL_REPORT variant=' "$artifacts/xcodebuild.log"; then
@@ -270,6 +285,7 @@ for suite in "${SUITES[@]}"; do
     ui-extended) run_suite ui-extended -only-testing:StudentHubUITests ;;
     perf) run_suite perf -only-testing:StudentHubPerfTests ;;
     scroll) run_suite scroll -only-testing:StudentHubPerfTests/ScrollSmoothnessTests ;;
+    search) run_suite search -only-testing:StudentHubUITests/SearchJitterUITests ;;
     bench) run_bench ;;
   esac
 done

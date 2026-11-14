@@ -102,7 +102,7 @@ struct ChatListView: View {
         .modifier(ScrollActivityTracker(isScrolling: $isScrolling))
         // Папки закреплены под поиском, как в Telegram: строкой списка они уезжали под
         // заголовок и поле поиска и наслаивались на них. Список под ними тает мягко.
-        .softEdgeBar(edge: .top) { tabsBar }
+        .modifier(FolderBarPlacement { tabsBar })
         .environment(\.editMode, $editMode)
         .overlay { emptyState }
         .listSearch(
@@ -1095,6 +1095,28 @@ private struct ScrollActivityTracker: ViewModifier {
             }
         } else {
             content
+        }
+    }
+}
+
+/// Папки под поиском (`softEdgeBar`). Отладка: `SH_CHATS_NO_FOLDER_BAR=1` убирает их —
+/// замер дрожания поиска (`SearchJitterUITests`) сравнивает оба положения.
+private struct FolderBarPlacement<Bar: View>: ViewModifier {
+    @ViewBuilder let bar: () -> Bar
+
+    private static var disabled: Bool {
+        #if DEBUG
+            ProcessInfo.processInfo.environment["SH_CHATS_NO_FOLDER_BAR"] == "1"
+        #else
+            false
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        if Self.disabled {
+            content
+        } else {
+            content.softEdgeBar(edge: .top, content: bar)
         }
     }
 }
