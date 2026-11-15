@@ -85,7 +85,10 @@ scripts/test.sh snapshot --record   # переснять эталоны сним
 положении: `SH_PERF_FLAGS=all=0 scripts/test.sh` (или `chatHeightCache=1,…`; в CI — поле
 `perf_flags` ручного запуска). Сейчас включены 2.6, 2.7 и 2.9; кеш высот ленты (2.5)
 выключен — у верха ленты между пузырями остаются дыры, тест держит это ожидаемым
-падением (`XCTExpectFailure`) и покраснеет, когда раскладку починят.
+падением (`XCTExpectFailure`) и покраснеет, когда раскладку починят. Перевёрнутая лента
+(`chatInvertedFeed`, как в Telegram и `apps/ios-chat-lab`) включена решением владельца
+до проверки на iPhone; откат — `false` в `defaultValue`. Кеш высот работает только в
+прежней ленте (`PerformanceFlags.chatStackLayout`).
 
 **Эталоны снимков** лежат в `Tests/**/__Snapshots__/<среда>/` (`ios26@3x`) и сравнимы
 только в той же среде: Xcode 26.6, iPhone 17 Pro, iOS 26.5 — как в CI. Переснимать —
