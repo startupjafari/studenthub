@@ -162,7 +162,7 @@ final class MessageListViewController: UIViewController {
     /// ходу (новое сообщение досчитало высоту, вернулось поле ввода, выросла строка
     /// реакций) уводит её к новому низу без остановки и второго рывка.
     private let glide = MessageListGlide()
-    private var animatingToBottom: Bool { glide.isRunning }
+    private var animatingToBottom: Bool { glide.isRunning || (scroller.isRunning && scroller.towardBottom) }
     /// Идёт применение среза: смену высоты содержимого в это время разбирает сам срез —
     /// догрузка снизу в окне истории не должна утаскивать ленту за собой.
     private var applyingSnapshot = false
@@ -178,6 +178,29 @@ final class MessageListViewController: UIViewController {
     /// чек-листа и заставлял одиночный тап по кнопке внутри ждать второго.
     private let reactionTap = UITapGestureRecognizer()
     private let reactionFeedback = UIImpactFeedbackGenerator(style: .light)
+    /// Прокрутка к сообщению и к низу в перевёрнутой ленте: кривая Telegram, живая цель,
+    /// касание её прерывает.
+    private let scroller = ChatScrollAnimator()
+    /// Нажатие, ожидающее меню: пузырь «вдавливается» 0,2 с, и только потом меню.
+    private var pendingPress: PendingPress?
+    private var pressWork: DispatchWorkItem?
+    /// Меню уже открыто этим касанием — дальше палец ведёт выбор пункта.
+    private var pressOpenedMenu = false
+
+    private struct PendingPress {
+        let item: MessageTimeline.Item
+        weak var cell: UICollectionViewCell?
+        let start: CGPoint
+        let scale: CGFloat
+    }
+
+    /// Лента перевёрнута (`PerformanceFlags.chatInvertedFeed`): строка 0 — самое новое.
+    private var inverted: Bool { PerformanceFlags.chatInvertedFeed }
+    /// Строка даты дня: в прежней ленте — над днём (заголовок секции), в перевёрнутой —
+    /// после его строк в содержимом, то есть тоже над днём на экране (подвал секции).
+    private var dayKind: String {
+        inverted ? UICollectionView.elementKindSectionFooter : UICollectionView.elementKindSectionHeader
+    }
 
     private struct Entrance {
         let own: Bool
@@ -195,6 +218,7 @@ final class MessageListViewController: UIViewController {
         configureCollectionView()
         configureDataSource()
         glide.scrollView = collectionView
+        scroller.scrollView = collectionView
         glide.target = { [weak self] in self?.bottomOffset ?? 0 }
         glide.onFinish = { [weak self] in
             self?.reportBottom()
@@ -210,14 +234,16 @@ final class MessageListViewController: UIViewController {
     /// должна ехать сама под пальцем.
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        glideInterruptedByLeave = glide.isRunning
+        glideInterruptedByLeave = glide.isRunning || (scroller.isRunning && scroller.towardBottom)
         glide.stop()
+        scroller.cancel()
+        cancelPress()
     }
 
     /// Свайп назад отменён — экран остался: довести прерванную пружину.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if glideInterruptedByLeave, sticksToBottom { glide.start() }
+        if glideInterruptedByLeave, sticksToBottom { scrollToBottom(animated: !reduceMotion) }
         glideInterruptedByLeave = false
     }
 
@@ -225,6 +251,7 @@ final class MessageListViewController: UIViewController {
         super.viewDidDisappear(animated)
         glideInterruptedByLeave = false
         glide.stop()
+        scroller.cancel()
     }
 
     /// Высота ленты меняется под клавиатуру, растущее поле ввода, полосы ответа и
@@ -243,6 +270,14 @@ final class MessageListViewController: UIViewController {
             return
         }
         guard hasContent, lastBoundsHeight > 0, abs(height - lastBoundsHeight) > 0.5 else { return }
+        if inverted {
+            // Смещение перевёрнутой ленты — это её нижний край на экране: клавиатура и поле
+            // ввода двигают низ ленты, и содержимое едет вместе с ним само, без пересчёта.
+            // У низа — остаётся у низа, посреди истории — нижнее видимое над полем ввода.
+            updateFloatingDate()
+            reportBottom()
+            return
+        }
         // У низа ли лента была до смены высоты: смещение пока прежнее, а высота уже новая.
         let wasNearBottom = collectionView.contentSize.height - collectionView.contentOffset.y - lastBoundsHeight < 80
         // Не по `reportedAtBottom`: он обновляется только прокруткой, и после догрузки
@@ -284,6 +319,16 @@ final class MessageListViewController: UIViewController {
         // лента скакала (замер датчиком на устройстве: 98 → 2206, 29 445 → 29 466 pt).
         let top = host.convert(collectionView.frame.origin, to: nil).y
         let inset = max(0, topObstruction - top)
+        if inverted {
+            // Запас под панелями — у конца содержимого перевёрнутой ленты: его смена не
+            // двигает видимое, держать низ не нужно.
+            guard abs(collectionView.contentInset.bottom - inset) > 0.5 else { return }
+            ScrollProbe.note("inverted inset.bottom \(Int(collectionView.contentInset.bottom)) -> \(Int(inset))")
+            collectionView.contentInset.bottom = inset
+            collectionView.verticalScrollIndicatorInsets.bottom = inset
+            updateFloatingDate()
+            return
+        }
         guard abs(collectionView.contentInset.top - inset) > 0.5 else { return }
         let keepsBottom = hasContent && !needsInitialPosition && (isNearBottom || sticksToBottom)
         ScrollProbe.note("inset.top \(Int(collectionView.contentInset.top)) -> \(Int(inset)) keepsBottom=\(keepsBottom) offset=\(Int(collectionView.contentOffset.y))")
@@ -295,6 +340,17 @@ final class MessageListViewController: UIViewController {
 
     func setBottomInset(_ inset: CGFloat) {
         loadViewIfNeeded()
+        if inverted {
+            // Запас у низа экрана — начало содержимого перевёрнутой ленты.
+            guard abs(collectionView.contentInset.top - inset) > 0.5 else { return }
+            let keepsBottom = hasContent && !needsInitialPosition && (isNearBottom || sticksToBottom)
+            ScrollProbe.note("inverted inset.top \(Int(collectionView.contentInset.top)) -> \(Int(inset)) keepsBottom=\(keepsBottom)")
+            collectionView.contentInset.top = inset
+            collectionView.verticalScrollIndicatorInsets.top = inset
+            // Идущая прокрутка к низу читает новый низ сама.
+            if keepsBottom, !scroller.isRunning { scrollToBottom(animated: false) }
+            return
+        }
         guard abs(collectionView.contentInset.bottom - inset) > 0.5 else { return }
         let keepsBottom = hasContent && !needsInitialPosition && (isNearBottom || sticksToBottom)
         ScrollProbe.note("inset.bottom \(Int(collectionView.contentInset.bottom)) -> \(Int(inset)) keepsBottom=\(keepsBottom)")
@@ -349,12 +405,14 @@ final class MessageListViewController: UIViewController {
         itemsByID = Dictionary(
             uniqueKeysWithValues: days.flatMap(\.items).map { ($0.id, $0) }
         )
-        sectionItemIDs = days.map { $0.items.map(\.id) }
+        // Перевёрнутая лента идёт от нового к старому: и дни, и сообщения в них.
+        let ordered = InvertedFeedGeometry.order(days.map { ($0.id, $0.items.map(\.id)) }, inverted: inverted)
+        sectionItemIDs = ordered.map(\.1)
 
         var snapshot = NSDiffableDataSourceSnapshot<Date, String>()
-        snapshot.appendSections(days.map(\.id))
-        for day in days {
-            snapshot.appendItems(day.items.map(\.id), toSection: day.id)
+        snapshot.appendSections(ordered.map(\.0))
+        for (day, ids) in ordered {
+            snapshot.appendItems(ids, toSection: day)
         }
         // Снимок сравнивает только идентификаторы: правка, удаление, реакция или
         // прочтение без этого не перерисовали бы уже показанную ячейку.
@@ -375,11 +433,13 @@ final class MessageListViewController: UIViewController {
         let anchors = anchorCandidates(order: previousOrder)
         let isFirstFill = !hasContent && !days.isEmpty
         // Прежний низ ленты пропал — значит, сменилось всё окно, а не пришло новое.
-        let replaced = previousOrder.last.map { itemsByID[$0] == nil } ?? false
+        let newestBefore = inverted ? previousOrder.first : previousOrder.last
+        let replaced = newestBefore.map { itemsByID[$0] == nil } ?? false
         // Первое наполнение — тоже «новая лента»: переход, пришедший вместе с ним, встаёт
         // к цели сразу, без пробега от низа.
         if replaced || isFirstFill { replacedAt = Date() }
-        if !isFirstFill {
+        // Въезд новых строк в перевёрнутой ленте ведёт раскладка (`MessageListLayout`).
+        if !isFirstFill, !inverted {
             noteEntrances(order: snapshot.itemIdentifiers, previousOrder: previousOrder, previous: previous, previousDays: previousDays, days: days)
         }
         hasContent = hasContent || !days.isEmpty
@@ -397,6 +457,21 @@ final class MessageListViewController: UIViewController {
 
         let itemCount = snapshot.numberOfItems
         ScrollProbe.note("apply items \(previousOrder.count) -> \(itemCount) firstChanged=\(previousOrder.first != snapshot.itemIdentifiers.first) lastChanged=\(previousOrder.last != snapshot.itemIdentifiers.last) reconfigured=\(changed.count) tracking=\(collectionView.isTracking) decelerating=\(collectionView.isDecelerating)")
+        if inverted {
+            applyInverted(
+                snapshot,
+                previousOrder: previousOrder,
+                wasAtBottom: wasAtBottom,
+                followed: followed,
+                anchors: anchors,
+                isFirstFill: isFirstFill,
+                replaced: replaced,
+                inPlace: inPlace
+            ) {
+                Signposts.chats.endInterval("SnapshotApply", signpost, "items: \(itemCount)")
+            }
+            return
+        }
         applyingSnapshot = true
         ScrollJankMonitor.shared.measure(.apply) {
             dataSource.apply(snapshot, animatingDifferences: false) { [weak self] in
@@ -449,6 +524,134 @@ final class MessageListViewController: UIViewController {
         }
     }
 
+    /// Срез перевёрнутой ленты. Низ переписки — начало содержимого, поэтому новое
+    /// сообщение у низа встаёт на место само, а страница истории дописывается в конец и
+    /// видимое не двигает. Держать приходится только две вещи: низ, если лента стояла у
+    /// него (смещение доводится, если было чуть выше), и то, что человек читает, если он
+    /// ушёл вверх, а снизу доехала догрузка или новое сообщение (`ChatHistoryListNode`:
+    /// «фиксированный узел» — первый видимый).
+    ///
+    /// Несколько новых сообщений у низа и удаление нескольких строк — анимацией Telegram:
+    /// пружина 0,4 с без перелёта, новая строка въезжает снизу с −1,6 высоты, удалённая
+    /// гаснет и сжимается до 0,1, соседи смыкаются (`MessageListLayout`). Своё отправленное
+    /// вылетает из поля ввода (`animateSendFlight`).
+    private func applyInverted(
+        _ snapshot: NSDiffableDataSourceSnapshot<Date, String>,
+        previousOrder: [String],
+        wasAtBottom: Bool,
+        followed: Bool,
+        anchors: [(id: String, distance: CGFloat)],
+        isFirstFill: Bool,
+        replaced: Bool,
+        inPlace: Bool,
+        finished: @escaping () -> Void
+    ) {
+        let change = FeedChange.classify(previous: previousOrder, current: snapshot.itemIdentifiers)
+        let interactingNow = collectionView.isTracking || collectionView.isDecelerating
+        let keepsBottom = !isFirstFill && (sticksToBottom || (wasAtBottom && (followed || inPlace)))
+        var animates = false
+        var ownSend: String?
+        if !reduceMotion, !isFirstFill, !replaced, !needsInitialPosition, !interactingNow, keepsBottom {
+            switch change {
+            case .liveInsert(let ids) where followed:
+                animates = true
+                if ids.allSatisfy({ itemsByID[$0]?.isOwn == true }) { ownSend = ids.first }
+            case .liveDelete:
+                animates = true
+            default:
+                break
+            }
+        }
+        (collectionView.collectionViewLayout as? MessageListLayout)?.insertionStyle = ownSend == nil ? .slideFromBottom : .plain
+
+        applyingSnapshot = true
+        let completion: () -> Void = { [weak self] in
+            finished()
+            guard let self else { return }
+            self.applyingSnapshot = false
+            defer {
+                self.reportBottom()
+                self.requestOlderIfScreenNotFilled()
+                self.updateFloatingDate()
+            }
+            if self.needsInitialPosition {
+                self.positionInitiallyIfPossible()
+                return
+            }
+            let interacting = self.collectionView.isTracking || self.collectionView.isDecelerating
+            // Пузырь сменил высоту на месте (реакция, правка): строки над ним доезжают той же
+            // пружиной, что растёт он сам.
+            if inPlace, !interacting, !self.reduceMotion { self.animateLayout() }
+            if !interacting, keepsBottom {
+                if followed { self.sticksToBottom = self.sticksToBottom || wasAtBottom }
+                // Стояла чуть выше низа (в пределах кнопки «вниз») — довести; едущую к низу
+                // прокрутку не трогаем: её цель живая.
+                if !self.scroller.isRunning, abs(self.collectionView.contentOffset.y - self.bottomOffset) > 0.5 {
+                    self.scrollToBottom(animated: !self.reduceMotion && !replaced)
+                }
+                return
+            }
+            // Держим то, что читает человек; удалено — ближайшее выжившее.
+            if let anchor = anchors.first(where: { self.itemsByID[$0.id] != nil }) {
+                _ = self.restore(anchor)
+            }
+        }
+        ScrollJankMonitor.shared.measure(.apply) {
+            if animates {
+                // Пакетное обновление внутри анимации UIView берёт её время и кривую.
+                UIView.animate(
+                    withDuration: ChatFeedMetrics.batchDuration,
+                    delay: 0,
+                    usingSpringWithDamping: 1,
+                    initialSpringVelocity: 0,
+                    options: [.allowUserInteraction, .beginFromCurrentState]
+                ) {
+                    self.dataSource.apply(snapshot, animatingDifferences: true, completion: completion)
+                }
+                if let ownSend { animateSendFlight(of: ownSend) }
+            } else {
+                dataSource.apply(snapshot, animatingDifferences: false, completion: completion)
+            }
+        }
+    }
+
+    /// Своё отправленное вылетает из поля ввода, как в Telegram: горизонталь и вертикаль —
+    /// раздельными аддитивными анимациями со своими кривыми, 0,3 с. Строка при этом встаёт
+    /// без собственного въезда (`MessageListLayout.InsertionStyle.plain`).
+    private func animateSendFlight(of id: String) {
+        guard !reduceMotion, let source = ComposerTextAnchor.shared.textOriginInWindow,
+            let indexPath = dataSource.indexPath(for: id),
+            let cell = collectionView.cellForItem(at: indexPath)
+        else { return }
+        let content = cell.contentView
+        // Цель — левый верхний угол текста в пузыре; рамки пузыря ещё может не быть (SwiftUI
+        // не разложил ячейку) — тогда только вертикаль, по верху строки.
+        let row = cell.convert(cell.bounds, to: nil)
+        let bubble = BubbleAnchors.shared.rect(for: id, part: .bubble)
+        let padding = ChatBubbleMetrics.verticalPadding
+        let target = bubble.map { CGPoint(x: $0.minX + Spacing.md, y: $0.minY + padding) }
+            ?? CGPoint(x: source.x, y: row.minY + padding)
+        // Разница — в координатах ячейки: лента перевёрнута, и вертикаль окна в ней обратная.
+        let from = cell.convert(source, from: nil)
+        let to = cell.convert(target, from: nil)
+        let dx = from.x - to.x
+        let dy = from.y - to.y
+        guard abs(dy) < collectionView.bounds.height else { return }
+        for (key, delta, curve) in [("send.x", dx, MotionCurve.sendHorizontal), ("send.y", dy, MotionCurve.sendVertical)] {
+            guard abs(delta) > 0.5 else {
+                content.layer.removeAnimation(forKey: key)
+                continue
+            }
+            let flight = CABasicAnimation(keyPath: key == "send.x" ? "position.x" : "position.y")
+            flight.fromValue = delta
+            flight.toValue = 0
+            flight.isAdditive = true
+            flight.duration = ChatFeedMetrics.sendDuration
+            flight.timingFunction = curve.timingFunction
+            content.layer.add(flight, forKey: key)
+        }
+    }
+
     /// Галочки своего сообщения в этом контексте — как их рисует пузырь
     /// (`MessageBubbleView.isRead`, `readCount`).
     private static func readState(of item: MessageTimeline.Item, in context: BubbleContext) -> (read: Bool, count: Int) {
@@ -482,7 +685,7 @@ final class MessageListViewController: UIViewController {
         for _ in 0..<2 {
             collectionView.layoutIfNeeded()
             if let target {
-                collectionView.scrollToItem(at: target, at: .top, animated: false)
+                collectionView.scrollToItem(at: target, at: topPosition, animated: false)
             } else {
                 scrollToBottom(animated: false)
             }
@@ -503,7 +706,7 @@ final class MessageListViewController: UIViewController {
         let items = dataSource.snapshot().numberOfItems
         Signposts.chats.emitEvent("FirstContentFrame", "items: \(items)")
         scheduleHeaderHide()
-        ScrollBenchmark.startIfRequested(on: collectionView)
+        ScrollBenchmark.startIfRequested(on: collectionView, olderIsForward: inverted)
     }
 
     /// Показать ленту после первой расстановки.
@@ -527,8 +730,16 @@ final class MessageListViewController: UIViewController {
 
     /// Смещение ленты без оттяжки у верха: отскок не должен попадать в расстояния якорей.
     private var settledOffset: CGFloat {
-        max(collectionView.contentOffset.y, -collectionView.adjustedContentInset.top)
+        let lowest = -collectionView.adjustedContentInset.top
+        guard inverted else { return max(collectionView.contentOffset.y, lowest) }
+        // Перевёрнутая лента тянется и у верха экрана — у конца содержимого.
+        let highest = max(lowest, collectionView.contentSize.height - collectionView.bounds.height + collectionView.adjustedContentInset.bottom)
+        return min(max(collectionView.contentOffset.y, lowest), highest)
     }
+
+    /// «Строка у верха видимого» для `scrollToItem`: в перевёрнутой ленте верх экрана — конец
+    /// содержимого, то есть `.bottom`.
+    private var topPosition: UICollectionView.ScrollPosition { inverted ? .bottom : .top }
 
     /// Кого держать на месте при смене среза, по порядку: верхнее видимое сообщение,
     /// видимые под ним, затем несколько над ним — каждое с расстоянием от верха. Если
@@ -579,6 +790,8 @@ final class MessageListViewController: UIViewController {
         // заголовки с замером SwiftUI на устройстве вставали мимо: дата висела у нижнего
         // края или посреди чужого дня поверх пузырей, между датой и сообщениями зияли
         // пустоты. Дату у верха при прокрутке рисует `floatingDate` поверх ленты.
+        // В перевёрнутой ленте дата — после строк дня в содержимом: на экране это над ними.
+        let invertedFeed = inverted
         let compositional = MessageListLayout { [weak self] sectionIndex, environment in
             let section = self?.estimatedSection(sectionIndex)
                 ?? NSCollectionLayoutSection.list(using: configuration, layoutEnvironment: environment)
@@ -587,16 +800,23 @@ final class MessageListViewController: UIViewController {
                     widthDimension: .fractionalWidth(1),
                     heightDimension: .absolute(DaySeparatorMetrics.height())
                 ),
-                elementKind: UICollectionView.elementKindSectionHeader,
-                alignment: .top
+                elementKind: invertedFeed ? UICollectionView.elementKindSectionFooter : UICollectionView.elementKindSectionHeader,
+                alignment: invertedFeed ? .bottom : .top
             )
             section.boundarySupplementaryItems = [header]
             return section
         }
 
         compositional.onMeasured = { [weak self] indexPath, height in self?.recordHeight(height, at: indexPath) }
-        let layout: UICollectionViewLayout = PerformanceFlags.chatHeightCache ? makeStackLayout() : compositional
+        compositional.isInverted = inverted
+        let layout: UICollectionViewLayout = PerformanceFlags.chatStackLayout ? makeStackLayout() : compositional
         let list = MessageCollectionView(frame: .zero, collectionViewLayout: layout)
+        list.isInverted = inverted
+        if inverted {
+            // Как `ChatHistoryListNode`: вся лента перевёрнута, содержимое ячеек — обратно
+            // (`ChatFeedOrientation`). Строка 0 — самое новое у нижнего края.
+            list.transform = CGAffineTransform(scaleX: 1, y: -1)
+        }
         list.onContentHeightChange = { [weak self] old in self?.contentHeightChanged(from: old) }
         collectionView = list
         collectionView.accessibilityIdentifier = "chat.messages"
@@ -613,13 +833,21 @@ final class MessageListViewController: UIViewController {
             // Размытие у верха рисует экран чата — плавно от края экрана; системное
             // легло бы второй полосой.
             if #available(iOS 26, *) {
-                collectionView.topEdgeEffect.isHidden = true
+                // У перевёрнутой ленты верх экрана — её нижний край.
+                if inverted {
+                    collectionView.bottomEdgeEffect.isHidden = true
+                } else {
+                    collectionView.topEdgeEffect.isHidden = true
+                }
             }
         #endif
         swipeToReply.attach(to: collectionView)
         swipeToReply.target = { [weak self] point in self?.replyTarget(at: point) }
         swipeToReply.onReply = { [weak self] message in self?.onAction?(.reply, message) }
-        menuPress.minimumPressDuration = 0.3
+        swipeToReply.onBegin = { [weak self] in self?.cancelPress() }
+        // Как `ContextGesture` Telegram: через 0,12 с пузырь начинает вдавливаться, через
+        // 0,2 с вдавливания открывается меню.
+        menuPress.minimumPressDuration = ChatFeedMetrics.pressDelay
         menuPress.addTarget(self, action: #selector(handleMenuPress(_:)))
         menuPress.delegate = self
         collectionView.addGestureRecognizer(menuPress)
@@ -823,14 +1051,19 @@ final class MessageListViewController: UIViewController {
     private func configureDataSource() {
         let cell = UICollectionView.CellRegistration<MessageCell, String> {
             [weak self] cell, _, id in
-            ScrollJankMonitor.shared.measure(.configure) { self?.configure(cell, id: id) }
+            // Ячейку могут достать внутри анимированного среза (въезд нового сообщения):
+            // её содержимое собирается без анимации, иначе оно «вырастало бы из угла»
+            // (IOS_RULES 3.6.4).
+            UIView.performWithoutAnimation {
+                ScrollJankMonitor.shared.measure(.configure) { self?.configure(cell, id: id) }
+            }
         }
 
 
         // Обычная ячейка, не строка списка: у прилипшего заголовка списка система рисует
         // подложку во всю ширину — полосу под датой. Здесь видна только капсула даты.
         let header = UICollectionView.SupplementaryRegistration<DaySeparatorCell>(
-            elementKind: UICollectionView.elementKindSectionHeader
+            elementKind: dayKind
         ) { [weak self] view, _, indexPath in
             guard let day = self?.dataSource.sectionIdentifier(for: indexPath.section) else { return }
             // Без полей: высота строки задана раскладкой (`DaySeparatorMetrics.height`), и
@@ -885,11 +1118,16 @@ final class MessageListViewController: UIViewController {
             return
         }
         glide.stop()
+        scroller.cancel()
         // Окно только что сменилось целиком или цель далеко — к ней сразу, без пробега
         // по ленте: так переход и выглядит в Telegram. Пробег через недели переписки
         // шёл по оценочным высотам — с пустыми кадрами, наложением пузырей и промахом.
         let recentlyReplaced = replacedAt.map { Date().timeIntervalSince($0) < 0.5 } ?? false
         collectionView.layoutIfNeeded()
+        if inverted {
+            focusInverted(request, at: indexPath, recentlyReplaced: recentlyReplaced)
+            return
+        }
         let near = isNear(indexPath)
         let animated = !recentlyReplaced && !reduceMotion && near
         if !near, !recentlyReplaced {
@@ -916,6 +1154,51 @@ final class MessageListViewController: UIViewController {
         DispatchQueue.main.async { [weak self] in self?.finishFocusIfPending(request) }
     }
 
+    /// Переход к сообщению в перевёрнутой ленте, как в Telegram: прокрутка display link'ом
+    /// по кривой `.spring` за 0,4 с с живой целью (строки по пути досчитывают высоты). Цель
+    /// далеко — сперва встать в одном экране от неё, остаток проехать. Касание прерывает.
+    private func focusInverted(_ request: MessageFocus, at indexPath: IndexPath, recentlyReplaced: Bool) {
+        let position = Self.position(for: request, inverted: true)
+        guard !recentlyReplaced, !reduceMotion, let first = focusOffset(for: request) else {
+            collectionView.scrollToItem(at: indexPath, at: position, animated: false)
+            DispatchQueue.main.async { [weak self] in self?.finishFocusIfPending(request) }
+            return
+        }
+        if let start = InvertedFeedGeometry.approachStart(
+            current: collectionView.contentOffset.y,
+            target: first,
+            screen: collectionView.bounds.height,
+            nearScreens: Self.nearScreens
+        ) {
+            collectionView.contentOffset.y = start
+            collectionView.layoutIfNeeded()
+        }
+        scroller.animate(target: { [weak self] in self?.focusOffset(for: request) }) { [weak self] in
+            self?.finishFocusIfPending(request)
+            self?.reportBottom()
+            self?.scheduleHeaderHide()
+        }
+        scheduleFocusFinish(for: request, after: Self.focusFallback)
+    }
+
+    /// Смещение, при котором цель перехода стоит на своём месте, — по текущей раскладке.
+    private func focusOffset(for request: MessageFocus) -> CGFloat? {
+        guard let indexPath = dataSource.indexPath(for: request.id),
+            let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame
+        else { return nil }
+        let inset = collectionView.adjustedContentInset
+        return InvertedFeedGeometry.focusOffset(
+            minY: frame.minY,
+            maxY: frame.maxY,
+            atTop: request.atTop,
+            inverted: inverted,
+            boundsHeight: collectionView.bounds.height,
+            contentHeight: collectionView.contentSize.height,
+            insetTop: inset.top,
+            insetBottom: inset.bottom
+        )
+    }
+
     /// Страховка перехода к сообщению: если конца прокрутки или первого показа ленты так
     /// и не случилось, подсветка всё равно придёт. Обычный путь — по завершению.
     private static let focusFallback: Swift.Duration = .seconds(1)
@@ -925,8 +1208,8 @@ final class MessageListViewController: UIViewController {
         finishFocus()
     }
 
-    private static func position(for request: MessageFocus) -> UICollectionView.ScrollPosition {
-        request.atTop ? .top : .centeredVertically
+    private static func position(for request: MessageFocus, inverted: Bool = PerformanceFlags.chatInvertedFeed) -> UICollectionView.ScrollPosition {
+        request.atTop ? (inverted ? .bottom : .top) : .centeredVertically
     }
 
     private func scheduleFocusFinish(for request: MessageFocus, after delay: Swift.Duration) {
@@ -948,27 +1231,20 @@ final class MessageListViewController: UIViewController {
         flash(at: indexPath)
     }
 
-    /// Короткая подсветка строки цели: тон фирменного цвета вспыхивает и гаснет.
+    /// Подсветка строки цели, как в Telegram: тон фирменного цвета включается сразу,
+    /// держится 0,7 с и гаснет за 0,3 с. Затухание — смена цвета, не движение: при
+    /// уменьшении движения оно то же (и без анимаций нулевой длительности, IOS_RULES 3.5.1).
     private func flash(at indexPath: IndexPath) {
         guard let cell = collectionView.cellForItem(at: indexPath) else { return }
         let view = cell.contentView
-        let tint = UIColor(Palette.primary).withAlphaComponent(0.16)
-        // Без движения — без нарастания и затухания: подсветка просто есть и пропадает.
-        let still = reduceMotion
+        view.layer.removeAnimation(forKey: "backgroundColor")
+        view.backgroundColor = UIColor(Palette.primary).withAlphaComponent(0.16)
         UIView.animate(
-            withDuration: still ? 0 : Motion.Duration.feedback,
-            delay: 0,
-            options: [.allowUserInteraction, .beginFromCurrentState]
+            withDuration: ChatFeedMetrics.highlightFade,
+            delay: ChatFeedMetrics.highlightHold,
+            options: [.allowUserInteraction, .curveEaseInOut]
         ) {
-            view.backgroundColor = tint
-        } completion: { _ in
-            UIView.animate(
-                withDuration: still ? 0 : Motion.Duration.data,
-                delay: 0.8,
-                options: [.allowUserInteraction]
-            ) {
-                view.backgroundColor = .clear
-            }
+            view.backgroundColor = .clear
         }
     }
 
@@ -985,6 +1261,26 @@ final class MessageListViewController: UIViewController {
         showHeaders()
         collectionView.layoutIfNeeded()
         let recentlyReplaced = replacedAt.map { Date().timeIntervalSince($0) < 0.5 } ?? false
+        if inverted {
+            guard !recentlyReplaced, !reduceMotion else {
+                scrollToBottom(animated: false)
+                reportBottom()
+                return
+            }
+            // Как кнопка «вниз» Telegram: далеко — встать в одном экране от низа, остаток
+            // проехать кривой `.spring` за 0,4 с.
+            if let start = InvertedFeedGeometry.approachStart(
+                current: collectionView.contentOffset.y,
+                target: bottomOffset,
+                screen: collectionView.bounds.height,
+                nearScreens: Self.nearScreens
+            ) {
+                collectionView.contentOffset.y = start
+                collectionView.layoutIfNeeded()
+            }
+            scrollToBottom(animated: true)
+            return
+        }
         // Далеко от низа — не катимся через всю историю, а встаём к низу сразу.
         if !recentlyReplaced, distanceToBottom > collectionView.bounds.height * Self.nearScreens {
             crossfade {
@@ -1055,7 +1351,7 @@ final class MessageListViewController: UIViewController {
             else { return nil }
             return ReadVisibility.Frame(id: id, minY: frame.minY, maxY: frame.maxY)
         }
-        let lowest = ReadVisibility.lowestVisible(frames, band: top...bottom)
+        let lowest = ReadVisibility.lowestVisible(frames, band: top...bottom, inverted: inverted)
         guard lowest != reportedLowestVisible else { return }
         reportedLowestVisible = lowest
         DispatchQueue.main.async { [weak self] in
@@ -1063,7 +1359,10 @@ final class MessageListViewController: UIViewController {
         }
     }
 
+    /// У низа ли лента. В перевёрнутой — порог кнопки «вниз» Telegram: ближе 40 pt к низу
+    /// лента «внизу», кнопки нет, новое сообщение ведёт её за собой.
     private var isNearBottom: Bool {
+        if inverted { return distanceToBottom < ChatFeedMetrics.downButtonDistance }
         let distance = collectionView.contentSize.height
             - collectionView.contentOffset.y
             - collectionView.bounds.height
@@ -1072,7 +1371,13 @@ final class MessageListViewController: UIViewController {
 
     /// Сколько осталось до самого низа с учётом запаса снизу.
     private var distanceToBottom: CGFloat {
-        collectionView.contentSize.height
+        if inverted {
+            return InvertedFeedGeometry.distanceFromBottom(
+                offset: collectionView.contentOffset.y,
+                insetTop: collectionView.adjustedContentInset.top
+            )
+        }
+        return collectionView.contentSize.height
             + collectionView.adjustedContentInset.bottom
             - collectionView.bounds.height
             - collectionView.contentOffset.y
@@ -1080,7 +1385,8 @@ final class MessageListViewController: UIViewController {
 
     /// Смещение, при котором лента стоит на самом низу.
     private var bottomOffset: CGFloat {
-        max(
+        if inverted { return InvertedFeedGeometry.bottomOffset(insetTop: collectionView.adjustedContentInset.top) }
+        return max(
             -collectionView.adjustedContentInset.top,
             collectionView.contentSize.height
                 - collectionView.bounds.height
@@ -1088,10 +1394,37 @@ final class MessageListViewController: UIViewController {
         )
     }
 
+    /// Смещение у верхнего края загруженного (самое старое на экране).
+    private var topOffset: CGFloat {
+        let inset = collectionView.adjustedContentInset
+        if inverted {
+            return InvertedFeedGeometry.topOffset(
+                contentHeight: collectionView.contentSize.height,
+                boundsHeight: collectionView.bounds.height,
+                insetTop: inset.top,
+                insetBottom: inset.bottom
+            )
+        }
+        return -inset.top
+    }
+
     /// Плавно — пружиной с живой целью (`MessageListGlide`), мгновенная установка
     /// обрывает идущую пружину.
     private func scrollToBottom(animated: Bool) {
         ScrollProbe.note("scrollToBottom animated=\(animated) offset=\(Int(collectionView.contentOffset.y))")
+        if inverted {
+            if animated {
+                // Цель живая: смена запаса снизу на ходу уводит прокрутку к новому низу.
+                if !(scroller.isRunning && scroller.towardBottom) {
+                    scroller.animate(towardBottom: true, target: { [weak self] in self?.bottomOffset }) { [weak self] in
+                        self?.reportBottom()
+                        self?.scheduleHeaderHide()
+                    }
+                }
+                return
+            }
+            scroller.cancel()
+        }
         if animated {
             glide.start()
             return
@@ -1110,9 +1443,12 @@ final class MessageListViewController: UIViewController {
             collectionView.layoutIfNeeded()
             return
         }
+        // Как `updateNode` Telegram: перемер строки — 0,4 с пружиной без перелёта.
         UIView.animate(
-            springDuration: 0.3,
-            bounce: 0.2,
+            withDuration: ChatFeedMetrics.batchDuration,
+            delay: 0,
+            usingSpringWithDamping: 1,
+            initialSpringVelocity: 0,
             options: [.allowUserInteraction, .beginFromCurrentState]
         ) {
             self.collectionView.layoutIfNeeded()
@@ -1124,7 +1460,8 @@ final class MessageListViewController: UIViewController {
     /// низу пружиной. Раньше низ держала раскладка мгновенным сдвигом на всю разницу: всё
     /// над пузырём прыгало вверх, пока сам он рос плавно.
     private func contentHeightChanged(from oldHeight: CGFloat) {
-        guard hasContent, !needsInitialPosition, !applyingSnapshot, pendingFocus == nil,
+        // Перевёрнутая лента держит низ сама: он — начало содержимого.
+        guard !inverted, hasContent, !needsInitialPosition, !applyingSnapshot, pendingFocus == nil,
             !glide.isRunning, !collectionView.isTracking, !collectionView.isDecelerating
         else { return }
         let inset = collectionView.adjustedContentInset
@@ -1186,7 +1523,7 @@ final class MessageListViewController: UIViewController {
             options: [.allowUserInteraction, .beginFromCurrentState]
         ) {
             view.alpha = 1
-            view.transform = .identity
+            view.transform = ChatFeedOrientation.contentTransform
         }
     }
 
@@ -1204,24 +1541,110 @@ final class MessageListViewController: UIViewController {
         return bubble.insetBy(dx: -4, dy: -4).contains(inWindow) ? item : nil
     }
 
+    /// Долгое нажатие как `ContextGesture` Telegram: через 0,12 с касания пузырь линейно
+    /// «вдавливается» за 0,2 с до `max(0,7; (w − 15)/w)` своей ширины, и только потом
+    /// открывается меню (с толчком). Отпустил или повёл ленту раньше — пузырь возвращается,
+    /// меню нет.
     @objc private func handleMenuPress(_ press: UILongPressGestureRecognizer) {
         let touch = MessageMenuTouch.shared
         switch press.state {
         case .began:
-            guard let item = menuItem(at: press.location(in: collectionView)) else { return }
+            let point = press.location(in: collectionView)
+            guard let item = menuItem(at: point),
+                let indexPath = collectionView.indexPathForItem(at: point),
+                let cell = collectionView.cellForItem(at: indexPath)
+            else { return }
             touch.reset()
-            // Толчок — в тот же миг, когда сработало нажатие, как в Telegram, а не
-            // когда меню уже показалось.
-            menuFeedback.impactOccurred()
-            onMenu?(item)
+            pressOpenedMenu = false
+            let width = BubbleAnchors.shared.rect(for: item.id, part: .bubble)?.width ?? cell.bounds.width
+            let scale = ChatFeedMetrics.pressScale(bubbleWidth: width)
+            pendingPress = PendingPress(item: item, cell: cell, start: press.location(in: nil), scale: scale)
+            menuFeedback.prepare()
+            setPressed(cell, item: item, scale: scale, pressed: true)
+            let work = DispatchWorkItem { [weak self] in self?.openPressedMenu() }
+            pressWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + ChatFeedMetrics.pressDuration, execute: work)
         case .changed:
-            touch.move(to: press.location(in: nil))
+            let location = press.location(in: nil)
+            if pressOpenedMenu {
+                touch.move(to: location)
+            } else if let pending = pendingPress,
+                hypot(location.x - pending.start.x, location.y - pending.start.y) > ChatFeedMetrics.pressSlop
+            {
+                cancelPress()
+            }
         case .ended:
-            touch.release(at: press.location(in: nil))
+            if pressOpenedMenu {
+                touch.release(at: press.location(in: nil))
+            } else {
+                cancelPress()
+            }
+            pressOpenedMenu = false
         case .cancelled, .failed:
+            cancelPress()
+            pressOpenedMenu = false
             touch.reset()
         default:
             break
+        }
+    }
+
+    /// Вдавливание кончилось, палец на месте — меню. Пузырь сразу встаёт в обычный размер:
+    /// меню рисует свою копию, а её размер берётся из рамки пузыря в ленте. Копия
+    /// начинает с того же масштаба (`MessageMenuTouch.pressScale`).
+    private func openPressedMenu() {
+        guard let pending = pendingPress else { return }
+        pendingPress = nil
+        pressWork = nil
+        if let cell = pending.cell {
+            cell.contentView.layer.removeAnimation(forKey: "transform")
+            cell.contentView.transform = ChatFeedOrientation.contentTransform
+        }
+        pressOpenedMenu = true
+        MessageMenuTouch.shared.pressScale = reduceMotion ? 1 : pending.scale
+        // Дальше палец ведёт выбор пункта: лента под ним не листается и не свайпается.
+        for recognizer in [collectionView.panGestureRecognizer, swipeToReply.pan] {
+            recognizer.isEnabled = false
+            recognizer.isEnabled = true
+        }
+        menuFeedback.impactOccurred()
+        onMenu?(pending.item)
+    }
+
+    /// Отменить ожидающее меню: пузырь возвращается, меню не будет.
+    private func cancelPress() {
+        pressWork?.cancel()
+        pressWork = nil
+        guard let pending = pendingPress else { return }
+        pendingPress = nil
+        if let cell = pending.cell { setPressed(cell, item: pending.item, scale: 1, pressed: false) }
+    }
+
+    /// Масштаб содержимого строки вокруг центра пузыря — поверх поворота перевёрнутой ленты.
+    private func setPressed(_ cell: UICollectionViewCell, item: MessageTimeline.Item, scale: CGFloat, pressed: Bool) {
+        let content = cell.contentView
+        let base = ChatFeedOrientation.contentTransform
+        var transform = base
+        if pressed, scale < 1, let bubble = BubbleAnchors.shared.rect(for: item.id, part: .bubble) {
+            let center = content.convert(CGPoint(x: bubble.midX, y: bubble.midY), from: nil)
+            let dx = center.x - content.bounds.midX
+            let dy = center.y - content.bounds.midY
+            transform = CGAffineTransform(translationX: dx, y: dy)
+                .scaledBy(x: scale, y: scale)
+                .translatedBy(x: -dx, y: -dy)
+                .concatenating(base)
+        }
+        // Без движения — без вдавливания: меню откроется в тот же срок.
+        guard !reduceMotion else {
+            content.transform = base
+            return
+        }
+        UIView.animate(
+            withDuration: pressed ? ChatFeedMetrics.pressDuration : 0.25,
+            delay: 0,
+            options: [pressed ? .curveLinear : .curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
+        ) {
+            content.transform = transform
         }
     }
 
@@ -1249,7 +1672,7 @@ final class MessageListViewController: UIViewController {
 
     /// Строка под пальцем, если на её сообщение можно ответить: не в режиме выбора, не
     /// удалённое и не системное, уже дошедшее до сервера — как пункт «Ответить» в меню.
-    private func replyTarget(at point: CGPoint) -> (cell: UICollectionViewCell, message: MessageRecord)? {
+    private func replyTarget(at point: CGPoint) -> SwipeToReply.Target? {
         guard selection == nil,
             let indexPath = collectionView.indexPathForItem(at: point),
             let id = dataSource.itemIdentifier(for: indexPath),
@@ -1258,7 +1681,7 @@ final class MessageListViewController: UIViewController {
         else { return nil }
         let message = item.message
         guard message.remoteId != nil, message.deletedAt == nil, message.systemType == nil else { return nil }
-        return (cell, message)
+        return SwipeToReply.Target(cell: cell, message: message, isOwn: item.isOwn)
     }
 
     // MARK: - Плавающая дата
@@ -1335,7 +1758,7 @@ final class MessageListViewController: UIViewController {
         let covered = headersHidden || VoiceOver.isRunning ? nil : placement?.day
         guard covered != coveredDay else { return }
         coveredDay = covered
-        let kind = UICollectionView.elementKindSectionHeader
+        let kind = dayKind
         for indexPath in collectionView.indexPathsForVisibleSupplementaryElements(ofKind: kind) {
             guard let header = collectionView.supplementaryView(forElementKind: kind, at: indexPath) as? UICollectionViewCell
             else { continue }
@@ -1348,6 +1771,7 @@ final class MessageListViewController: UIViewController {
     /// Дата следующего дня, подъезжая снизу, выталкивает плавающую вверх — как прилипшие
     /// заголовки, только без их раскладки.
     private func floatingPlacement() -> (day: Date, top: CGFloat)? {
+        if inverted { return invertedFloatingPlacement() }
         let kind = UICollectionView.elementKindSectionHeader
         let height = DaySeparatorMetrics.height()
         let offset = collectionView.contentOffset.y
@@ -1377,6 +1801,44 @@ final class MessageListViewController: UIViewController {
     }
 }
 
+extension MessageListViewController {
+    /// То же для перевёрнутой ленты: верх экрана — конец содержимого, день у верха —
+    /// с наибольшим номером среди видимых, а следующий (более новый) день — секция с номером
+    /// меньше, и его дата подъезжает снизу.
+    fileprivate func invertedFloatingPlacement() -> (day: Date, top: CGFloat)? {
+        let kind = UICollectionView.elementKindSectionFooter
+        let height = DaySeparatorMetrics.height()
+        let offset = collectionView.contentOffset.y
+        let boundsHeight = collectionView.bounds.height
+        let slot = collectionView.contentInset.bottom
+        func onScreen(_ contentY: CGFloat) -> CGFloat {
+            InvertedFeedGeometry.visualY(contentY: contentY, offset: offset, boundsHeight: boundsHeight)
+        }
+        // Строка содержимого сразу под местом плавающей даты.
+        let line = offset + boundsHeight - slot - height
+        let current = collectionView.indexPathsForVisibleItems.sorted().last { indexPath in
+            (collectionView.layoutAttributesForItem(at: indexPath)?.frame.minY ?? .greatestFiniteMagnitude) < line
+        }
+        guard let section = current?.section,
+            let day = dataSource.sectionIdentifier(for: section),
+            let own = collectionView.layoutAttributesForSupplementaryElement(
+                ofKind: kind, at: IndexPath(item: 0, section: section)
+            ),
+            onScreen(own.frame.maxY) < slot - 0.5
+        else { return nil }
+        var top = slot
+        let next = section - 1
+        if next >= 0,
+            let following = collectionView.layoutAttributesForSupplementaryElement(
+                ofKind: kind, at: IndexPath(item: 0, section: next)
+            )
+        {
+            top = min(top, onScreen(following.frame.maxY) - height)
+        }
+        return (day, top)
+    }
+}
+
 extension MessageListViewController: UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === reactionTap {
@@ -1392,7 +1854,13 @@ extension MessageListViewController: UIGestureRecognizerDelegate {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
     ) -> Bool {
-        gestureRecognizer === reactionTap
+        if gestureRecognizer === reactionTap { return true }
+        // Нажатие ждёт меню 0,2 с вдавливания, а лента в это время может начать листаться
+        // или свайпаться: тогда меню отменяется (`cancelPress`), а не съедает жест.
+        if gestureRecognizer === menuPress {
+            return other === collectionView.panGestureRecognizer || other === swipeToReply.pan
+        }
+        return false
     }
 }
 
@@ -1448,12 +1916,14 @@ extension MessageListViewController: UICollectionViewDelegate {
         // она порождала задачу, а страница всё равно одна.
         let now = CACurrentMediaTime()
         guard now - lastPageRequest > 0.3 else { return }
-        if scrollView.contentOffset.y < preload {
+        // В перевёрнутой ленте старое — у конца содержимого, свежее — у начала.
+        let fromStart = scrollView.contentOffset.y
+        let fromEnd = scrollView.contentSize.height - scrollView.contentOffset.y - scrollView.bounds.height
+        if (inverted ? fromEnd : fromStart) < preload {
             lastPageRequest = now
             onReachTop?()
         }
-        let distance = scrollView.contentSize.height - scrollView.contentOffset.y - scrollView.bounds.height
-        if distance < preload {
+        if (inverted ? fromStart : fromEnd) < preload {
             lastPageRequest = now
             onReachBottom?()
         }
@@ -1464,6 +1934,8 @@ extension MessageListViewController: UICollectionViewDelegate {
         ScrollJankMonitor.shared.begin()
         sticksToBottom = false
         glide.stop()
+        scroller.cancel()
+        cancelPress()
         pendingFocus = nil
         headerHideTask?.cancel()
         showHeaders()
@@ -1487,6 +1959,29 @@ extension MessageListViewController: UICollectionViewDelegate {
         sticksToBottom = false
         glide.stop()
         pendingFocus = nil
+        if inverted {
+            // Системная прокрутка «к началу» повела бы к низу переписки (начало содержимого):
+            // ведём сами к верху загруженного, кривой Telegram.
+            showHeaders()
+            if reduceMotion {
+                scrollView.contentOffset.y = topOffset
+                reportBottom()
+                return false
+            }
+            if let start = InvertedFeedGeometry.approachStart(
+                current: scrollView.contentOffset.y,
+                target: topOffset,
+                screen: scrollView.bounds.height,
+                nearScreens: Self.nearScreens
+            ) {
+                scrollView.contentOffset.y = start
+            }
+            scroller.animate(target: { [weak self] in self?.topOffset }) { [weak self] in
+                self?.reportBottom()
+                self?.scheduleHeaderHide()
+            }
+            return false
+        }
         let top = -scrollView.adjustedContentInset.top
         guard scrollView.contentOffset.y - top > scrollView.bounds.height * Self.nearScreens else { return true }
         showHeaders()
@@ -1509,7 +2004,9 @@ extension MessageListViewController: UICollectionViewDelegate {
     }
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        // Ячейка могла прийти из переиспользования посреди подсветки другого сообщения.
+        // Ячейка могла прийти из переиспользования посреди подсветки другого сообщения:
+        // гаснущий фон — анимация с задержкой, её тоже снимаем (IOS_RULES 3.6.3).
+        cell.contentView.layer.removeAnimation(forKey: "backgroundColor")
         cell.contentView.backgroundColor = .clear
         let id = dataSource.itemIdentifier(for: indexPath)
         cell.contentView.isHidden = id != nil && id == hiddenID
@@ -1530,7 +2027,7 @@ extension MessageListViewController: UICollectionViewDelegate {
         // Заголовок мог прийти из переиспользования посреди появления или спрятанным
         // под плавающей датой другого дня.
         header.contentView.alpha = 1
-        header.contentView.transform = .identity
+        header.contentView.transform = ChatFeedOrientation.contentTransform
         let day = dataSource.sectionIdentifier(for: indexPath.section)
         header.contentView.isHidden = coveredDay != nil && day == coveredDay
         guard let day,
@@ -1540,7 +2037,9 @@ extension MessageListViewController: UICollectionViewDelegate {
         // Новый день пришёл вместе с сообщением — дата появляется, вырастая.
         let content = header.contentView
         content.alpha = 0
-        if !reduceMotion { content.transform = CGAffineTransform(scaleX: 0.8, y: 0.8) }
+        if !reduceMotion {
+            content.transform = CGAffineTransform(scaleX: 0.8, y: 0.8).concatenating(ChatFeedOrientation.contentTransform)
+        }
         UIView.animate(
             withDuration: Motion.Duration.surface,
             delay: 0,
@@ -1549,7 +2048,7 @@ extension MessageListViewController: UICollectionViewDelegate {
             options: [.allowUserInteraction]
         ) {
             content.alpha = 1
-            content.transform = .identity
+            content.transform = ChatFeedOrientation.contentTransform
         }
     }
 }
@@ -1677,6 +2176,76 @@ final class MessageListLayout: UICollectionViewCompositionalLayout {
     /// Ячейка измерила себя (высота — её настоящая). Для кеша ожидаемых высот.
     var onMeasured: ((IndexPath, CGFloat) -> Void)?
 
+    // MARK: Вставка и удаление (перевёрнутая лента)
+
+    /// Как въезжают новые строки следующего анимированного среза.
+    enum InsertionStyle {
+        /// Снизу с −1,6 своей высоты и из прозрачности — новое у низа (Telegram, §8).
+        case slideFromBottom
+        /// Сразу на месте: своё отправленное ведёт полёт из поля ввода.
+        case plain
+    }
+
+    var isInverted = false
+    var insertionStyle = InsertionStyle.slideFromBottom
+    private var inserted: Set<IndexPath> = []
+    private var deleted: Set<IndexPath> = []
+
+    override func prepare(forCollectionViewUpdates updateItems: [UICollectionViewUpdateItem]) {
+        super.prepare(forCollectionViewUpdates: updateItems)
+        inserted.removeAll()
+        deleted.removeAll()
+        guard isInverted else { return }
+        for item in updateItems {
+            switch item.updateAction {
+            case .insert: if let path = item.indexPathAfterUpdate, path.item != NSNotFound { inserted.insert(path) }
+            case .delete: if let path = item.indexPathBeforeUpdate, path.item != NSNotFound { deleted.insert(path) }
+            default: break
+            }
+        }
+    }
+
+    override func finalizeCollectionViewUpdates() {
+        super.finalizeCollectionViewUpdates()
+        inserted.removeAll()
+        deleted.removeAll()
+    }
+
+    override func initialLayoutAttributesForAppearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        let attributes = super.initialLayoutAttributesForAppearingItem(at: itemIndexPath)
+        guard isInverted, inserted.contains(itemIndexPath),
+            let initial = (attributes ?? layoutAttributesForItem(at: itemIndexPath))?.copy() as? UICollectionViewLayoutAttributes
+        else { return attributes }
+        switch insertionStyle {
+        case .plain:
+            // Конечное место и полная видимость: движение даёт полёт из поля ввода.
+            if let final = layoutAttributesForItem(at: itemIndexPath) {
+                initial.frame = final.frame
+            }
+            initial.alpha = 1
+        case .slideFromBottom:
+            // У низа (меньшие y перевёрнутой ленты) — снизу с −1,6 высоты; дальше — проявление.
+            if itemIndexPath.section == 0, itemIndexPath.item < ChatFeedMetrics.liveInsertionLimit,
+                let final = layoutAttributesForItem(at: itemIndexPath)
+            {
+                initial.frame = final.frame.offsetBy(dx: 0, dy: -final.frame.height * ChatFeedMetrics.insertionOffset)
+            }
+            initial.alpha = 0
+        }
+        return initial
+    }
+
+    override func finalLayoutAttributesForDisappearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        let attributes = super.finalLayoutAttributesForDisappearingItem(at: itemIndexPath)
+        guard isInverted, deleted.contains(itemIndexPath),
+            let final = attributes?.copy() as? UICollectionViewLayoutAttributes
+        else { return attributes }
+        // Удалённая гаснет и сжимается до 0,1, соседи смыкаются той же пружиной.
+        final.alpha = 0
+        final.transform = CGAffineTransform(scaleX: ChatFeedMetrics.deletionScale, y: ChatFeedMetrics.deletionScale)
+        return final
+    }
+
     override func shouldInvalidateLayout(
         forPreferredLayoutAttributes preferred: UICollectionViewLayoutAttributes,
         withOriginalAttributes original: UICollectionViewLayoutAttributes
@@ -1722,6 +2291,22 @@ final class MessageListLayout: UICollectionViewCompositionalLayout {
 /// растянуться, возвращало её обратно. Завышенная оценка так и оставалась дырой под
 /// пузырём (`PerformanceFlagUITests` ловит это сравнением ленты с флагом и без).
 final class MessageCell: UICollectionViewListCell {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        // Перевёрнутая лента: содержимое ячейки — обратно (`ChatFeedOrientation`).
+        contentView.transform = ChatFeedOrientation.contentTransform
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Полёт отправки и вдавливание не переживают переиспользование (IOS_RULES 3.6.3).
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        for key in ["send.x", "send.y", "transform"] { contentView.layer.removeAnimation(forKey: key) }
+        contentView.transform = ChatFeedOrientation.contentTransform
+    }
+
     override func layoutSubviews() {
         ScrollJankMonitor.shared.measure(.cellLayout) { super.layoutSubviews() }
     }
@@ -1734,7 +2319,7 @@ final class MessageCell: UICollectionViewListCell {
 
     private func fit(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
         let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
-        guard PerformanceFlags.chatHeightCache else { return attributes }
+        guard PerformanceFlags.chatStackLayout else { return attributes }
         let fitted = contentView.systemLayoutSizeFitting(
             CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height),
             withHorizontalFittingPriority: .required,
@@ -1748,6 +2333,14 @@ final class MessageCell: UICollectionViewListCell {
 /// Строка даты дня. Своим классом — чтобы замер (`ScrollJankMonitor`) видел её раскладку
 /// отдельно от пузырей.
 final class DaySeparatorCell: UICollectionViewCell {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentView.transform = ChatFeedOrientation.contentTransform
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
     override func layoutSubviews() {
         ScrollJankMonitor.shared.measure(.headerLayout) { super.layoutSubviews() }
     }

@@ -38,23 +38,28 @@ final class ScrollBenchmark: NSObject {
     private let name: String
     private weak var scrollView: UIScrollView?
     private var flings: [CGFloat]
+    /// Скорость взмаха к старым сообщениям (знак зависит от направления ленты).
+    private let olderVelocity: CGFloat
     private var link: CADisplayLink?
     private var velocity: CGFloat = 0
     private var lastTick: CFTimeInterval = 0
     private var lines: [String] = []
     private let log = Logger(subsystem: "kz.studenthub", category: "ScrollJank")
 
-    private init(name: String, scrollView: UIScrollView) {
+    private init(name: String, scrollView: UIScrollView, olderIsForward: Bool) {
         self.name = name
         self.scrollView = scrollView
-        // Вверх — к старым сообщениям, смещение уменьшается.
-        flings = Array(repeating: -Self.flingSpeed, count: 8) + Array(repeating: Self.flingSpeed, count: 4)
+        // Вверх — к старым сообщениям: в прежней ленте смещение уменьшается, в перевёрнутой
+        // (старое — в конце содержимого) растёт.
+        let older = olderIsForward ? Self.flingSpeed : -Self.flingSpeed
+        olderVelocity = older
+        flings = Array(repeating: older, count: 8) + Array(repeating: -older, count: 4)
     }
 
     /// Лента расставлена — через полторы секунды покоя начать, если замер просили.
-    static func startIfRequested(on scrollView: UIScrollView) {
+    static func startIfRequested(on scrollView: UIScrollView, olderIsForward: Bool = false) {
         guard let name = requested, running == nil else { return }
-        let benchmark = ScrollBenchmark(name: name, scrollView: scrollView)
+        let benchmark = ScrollBenchmark(name: name, scrollView: scrollView, olderIsForward: olderIsForward)
         running = benchmark
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1500))
@@ -71,7 +76,7 @@ final class ScrollBenchmark: NSObject {
     private func nextFling() {
         guard !flings.isEmpty else { return finish() }
         // Смена направления — снимок «после взмахов вверх» и новая прокрутка.
-        if let next = flings.first, next > 0, lines.isEmpty {
+        if let next = flings.first, (next > 0) != (olderVelocity > 0), lines.isEmpty {
             ScrollJankMonitor.shared.end()
             lines.append("SCROLL_BENCH variant=\(name) older \(ScrollJankMonitor.shared.report)")
             ScrollJankMonitor.shared.begin()

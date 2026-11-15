@@ -107,6 +107,20 @@ private final class Ticker: NSObject {
 final class MessageCollectionView: UICollectionView {
     /// Высота содержимого сменилась; аргумент — прежняя.
     var onContentHeightChange: ((CGFloat) -> Void)?
+    /// Лента перевёрнута (`PerformanceFlags.chatInvertedFeed`).
+    var isInverted = false
+
+    /// Прокрутка тремя пальцами VoiceOver: в перевёрнутой ленте «вверх» содержимого — вниз
+    /// на экране, направления меняются местами. Порядок элементов — от нового к старому
+    /// (как строки ленты): свайп вправо ведёт к более старым сообщениям, вверх по экрану.
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        guard isInverted else { return super.accessibilityScroll(direction) }
+        switch direction {
+        case .up: return super.accessibilityScroll(.down)
+        case .down: return super.accessibilityScroll(.up)
+        default: return super.accessibilityScroll(direction)
+        }
+    }
 
     override var contentSize: CGSize {
         didSet {

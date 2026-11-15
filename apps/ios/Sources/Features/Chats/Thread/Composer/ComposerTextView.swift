@@ -217,6 +217,8 @@ final class ComposerUITextView: UITextView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        // Отсюда вылетает своё отправленное сообщение (`ComposerTextAnchor`).
+        if window != nil { ComposerTextAnchor.shared.register(self) }
         guard window != nil, wantsFocus, !isFirstResponder else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window != nil, self.wantsFocus, !self.isFirstResponder else { return }

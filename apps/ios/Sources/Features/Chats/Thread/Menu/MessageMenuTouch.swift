@@ -21,6 +21,10 @@ final class MessageMenuTouch {
     }
 
     private(set) var phase: Phase = .idle
+    /// Масштаб, до которого пузырь «вдавился» перед открытием меню: копия в меню начинает
+    /// с него и поднимается к 1 (Telegram вынимает пузырь из ленты вдавленным). Читает и
+    /// сбрасывает меню при показе.
+    @ObservationIgnored var pressScale: CGFloat = 1
 
     func move(to point: CGPoint) { phase = .moving(point) }
     func release(at point: CGPoint) { phase = .released(point) }
