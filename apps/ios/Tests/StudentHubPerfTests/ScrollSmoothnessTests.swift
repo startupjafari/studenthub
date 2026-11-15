@@ -17,7 +17,10 @@ final class ScrollSmoothnessTests: XCTestCase {
     private static let variants: [(name: String, flags: String)] = [
         ("build", ""),
         ("noEstimates", "chatEstimatedHeights=0"),
-        ("heightCache", "chatHeightCache=1"),
+        // Прежняя лента сверху вниз — сравнение с перевёрнутой (`chatInvertedFeed`).
+        ("oldFeed", "chatInvertedFeed=0"),
+        // Кеш высот работает только в прежней ленте (`PerformanceFlags.chatStackLayout`).
+        ("heightCache", "chatHeightCache=1,chatInvertedFeed=0"),
     ]
 
     override func setUpWithError() throws {

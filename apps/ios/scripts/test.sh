@@ -251,7 +251,8 @@ run_suite() {
 
 # Замер плавности без XCUITest: положения раскладки ленты по очереди, каждое — чистый
 # запуск приложения. Итог пишет само приложение в tmp своего контейнера.
-BENCH_VARIANTS=("build:" "noEstimates:chatEstimatedHeights=0" "heightCache:chatHeightCache=1")
+# Кеш высот работает только в прежней ленте (chatStackLayout); oldFeed — она же без кеша.
+BENCH_VARIANTS=("build:" "noEstimates:chatEstimatedHeights=0" "oldFeed:chatInvertedFeed=0" "heightCache:chatHeightCache=1,chatInvertedFeed=0")
 run_bench() {
   local artifacts="$OUTPUT/artifacts/bench"
   mkdir -p "$artifacts"

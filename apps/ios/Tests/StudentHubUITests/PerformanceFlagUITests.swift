@@ -2,7 +2,9 @@ import XCTest
 
 /// Флаги второй волны (`PerformanceFlags.Switch`) — на настоящей ленте переписки, а не
 /// на отдельном пузыре: своя раскладка с кешем высот (2.5), кеш замеров пузыря (2.6),
-/// плоская тень (2.7) и короткое ожидание истории (2.9).
+/// плоская тень (2.7), короткое ожидание истории (2.9) и перевёрнутая лента. Отправная
+/// точка (`baseline`) — все флаги выключены, то есть и лента прежняя, сверху вниз: кеш
+/// высот работает только в ней (`PerformanceFlags.chatStackLayout`).
 ///
 /// Вместо эталона — сравнение двух запусков в одном тесте: приложение с выключенными
 /// флагами и с включёнными должно показать одну и ту же ленту — внизу, наверху и после
@@ -32,6 +34,13 @@ final class PerformanceFlagUITests: MockUITestCase {
     func testHeightCacheKeepsChatTheSame() throws {
         XCTExpectFailure("кеш высот (2.5): дыры между пузырями у верха ленты, флаг выключен")
         assertChatLooksTheSame(flag: "chatHeightCache")
+    }
+
+    /// Перевёрнутая лента (`chatInvertedFeed`, решение владельца — включена) показывает ту
+    /// же переписку, что прежняя, во всех трёх положениях: переворот меняет только то, как
+    /// лента держит место, а не что на экране.
+    func testInvertedFeedKeepsChatTheSame() throws {
+        assertChatLooksTheSame(flag: "chatInvertedFeed")
     }
 
     func testBubbleLayoutCacheKeepsChatTheSame() throws {
