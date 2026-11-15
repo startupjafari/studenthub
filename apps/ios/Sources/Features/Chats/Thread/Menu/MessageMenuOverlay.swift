@@ -137,13 +137,19 @@ struct MessageMenuOverlay: View {
     @Environment(\.motionReduced) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 44
+    /// Масштаб вдавленного пузыря в ленте: копия начинает с него (`MessageMenuTouch`).
+    @State private var pressScale = MessageMenuTouch.shared.pressScale
 
-    private static let gap: CGFloat = 8
+    // Отступы — как у Telegram (`TELEGRAM_CHAT_ANALYSIS.md` §4): пузырь↔меню 7 pt, низ 10 pt,
+    // верх — статус-бар + 8 pt, край экрана 12 pt.
+    private static let gap: CGFloat = 7
     /// Между панелью реакций и пузырём — место под «хвостик» из двух кружков.
     private static let reactionsGap: CGFloat = 12
     private static let reactionsHeight: CGFloat = 48
     private static let menuWidth: CGFloat = 240
     private static let edge: CGFloat = 8
+    private static let bottomEdge: CGFloat = 10
+    private static let sideEdge: CGFloat = 12
     /// Скругление как у системного меню iOS 26 (длинное нажатие на чат в списке).
     private static let menuRadius: CGFloat = 28
     /// Поля сверху и снизу списка.
@@ -171,7 +177,10 @@ struct MessageMenuOverlay: View {
         }
         .ignoresSafeArea()
         .onAppear {
-            withAnimation(Motion.respecting(Motion.lively, reduceMotion: reduceMotion)) {
+            MessageMenuTouch.shared.pressScale = 1
+            // Подъём пузыря и появление меню — пружиной Telegram (ζ ≈ 0,78, 0,42 с);
+            // размытие и затемнение — своей кривой (`backdrop`).
+            withAnimation(Motion.respecting(Motion.menuLift, reduceMotion: reduceMotion)) {
                 shown = true
             }
         }
@@ -215,7 +224,7 @@ struct MessageMenuOverlay: View {
         // Открытая клавиатура остаётся поверх меню — раскладываемся над ней (над той,
         // что была при открытии).
         let floor = min(size.height - insets.bottom, keyboardTop ?? .infinity)
-        let safeBottom = floor - Self.edge
+        let safeBottom = floor - Self.bottomEdge
         let row = request.rowRect
         // Пузырь внутри строки может начинаться ниже (имя автора, отступы).
         let bubbleOffset = max(0, request.bubbleRect.minY - row.minY)
@@ -244,7 +253,7 @@ struct MessageMenuOverlay: View {
     private func leading(width: CGFloat, screen: CGSize) -> CGFloat {
         let bubble = request.bubbleRect
         let raw = request.item.isOwn ? bubble.maxX - width : bubble.minX
-        return min(max(raw, Self.edge), screen.width - width - Self.edge)
+        return min(max(raw, Self.sideEdge), screen.width - width - Self.sideEdge)
     }
 
     private var anchor: UnitPoint {
@@ -259,6 +268,8 @@ struct MessageMenuOverlay: View {
             Palette.overlay.opacity(0.12)
         }
         .opacity(shown ? 1 : 0)
+        // Размытие и затемнение — за 0,2 с, и при открытии, и при закрытии.
+        .animation(Motion.respecting(.easeInOut(duration: Motion.Duration.layer), reduceMotion: reduceMotion), value: shown)
         .contentShape(Rectangle())
         .onTapGesture { dismiss() }
         .accessibilityLabel(Text(String(localized: "common.close", defaultValue: "Закрыть")))
@@ -287,13 +298,15 @@ struct MessageMenuOverlay: View {
                 preview
             }
         }
+        // Вынимается из ленты вдавленной и поднимается к своему размеру.
+        .scaleEffect(shown ? 1 : pressScale, anchor: .center)
         .offset(x: row.minX, y: shown ? layout.rowTop : row.minY)
         .accessibilityHidden(true)
     }
 
     private func reactions(_ layout: Layout) -> some View {
         let width: CGFloat = expanded
-            ? min(layout.screen.width - Self.edge * 2, 360)
+            ? min(layout.screen.width - Self.sideEdge * 2, 360)
             : CGFloat(EmojiCatalog.quickReactions.count + 1) * 42 + Spacing.md * 2
         // Раскрытый выбор растёт вверх от панели: низ остаётся над пузырём, у хвостика.
         // Сверху тесно (пузырь у шапки) — растёт вниз, поверх пузыря.
@@ -328,8 +341,11 @@ struct MessageMenuOverlay: View {
                     .accessibilityHidden(true)
             }
         }
+        // Панель реакций проявляется за 0,15 с (Telegram), подъём — общей пружиной.
+        .animation(Motion.respecting(.easeInOut(duration: Motion.Duration.feedback), reduceMotion: reduceMotion)) {
+            $0.opacity(shown ? 1 : 0)
+        }
         .scaleEffect(shown ? 1 : 0.6, anchor: anchor)
-        .opacity(shown ? 1 : 0)
         .offset(x: x, y: y)
         .animation(Motion.respecting(Motion.lively, reduceMotion: reduceMotion), value: expanded)
     }
@@ -405,7 +421,8 @@ struct MessageMenuOverlay: View {
         // То же стекло, что у системного меню длинного нажатия в списке чатов и у панели
         // реакций над пузырём: всё всплывающее — в одном стиле, без своей тёмной подложки.
         .floatingGlass(in: shape)
-        .scaleEffect(shown ? 1 : 0.6, anchor: request.item.isOwn ? .topTrailing : .topLeading)
+        // Как блок действий Telegram: из масштаба 0,01 той же пружиной, что и пузырь.
+        .scaleEffect(shown ? 1 : 0.01, anchor: request.item.isOwn ? .topTrailing : .topLeading)
         .opacity(shown ? 1 : 0)
         .offset(x: leading(width: Self.menuWidth, screen: layout.screen), y: layout.menuY)
         .transition(.opacity)
@@ -448,7 +465,13 @@ struct MessageMenuOverlay: View {
         guard shown else { return }
         // Оверлей снимается по завершению затухания, а не по таймеру: 230 мс обрывали
         // ещё видимый хвост пружины.
-        withAnimation(Motion.respecting(Motion.snappy, reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
+        // Закрытие — та же траектория обратно, easeInOut 0,2 с (Telegram); пузырь
+        // возвращается в обычном размере.
+        pressScale = 1
+        withAnimation(
+            Motion.respecting(.easeInOut(duration: Motion.Duration.layer), reduceMotion: reduceMotion),
+            completionCriteria: .logicallyComplete
+        ) {
             shown = false
             expanded = false
         } completion: {

@@ -316,12 +316,14 @@ struct ChatThreadView: View {
                             }
                             .padding(.trailing, Spacing.lg)
                             .padding(.bottom, Spacing.md)
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                            // Как у Telegram: масштаб 0,2 ↔ 1 и прозрачность.
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.2).combined(with: .opacity))
                         }
                     }
                     // Появление и уход — и тогда, когда кнопку убирает не прокрутка, а
-                    // поиск или возврат из окна истории.
-                    .animation(Motion.respecting(Motion.lively, reduceMotion: reduceMotion), value: showsDownButton(model))
+                    // поиск или возврат из окна истории. Кривая `.spring` Telegram, 0,3 с;
+                    // порог — 40 pt от низа (`ChatFeedMetrics.downButtonDistance`).
+                    .animation(Motion.respecting(Motion.telegram(duration: 0.3), reduceMotion: reduceMotion), value: showsDownButton(model))
                 }
                 .overlay(alignment: .top) {
                     // Размытие от края экрана до низа панелей и чуть ниже — плотное
