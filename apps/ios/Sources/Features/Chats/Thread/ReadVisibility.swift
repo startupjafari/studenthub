@@ -18,16 +18,16 @@ enum ReadVisibility {
     /// под панелью — ещё не прочитанное. Низкая строка — целиком.
     static let minimumVisible: CGFloat = 24
 
-    /// Нижняя строка, видимая в полосе `band` (координаты содержимого: от низа панелей
-    /// сверху до верха поля ввода).
-    static func lowestVisible(_ frames: [Frame], band: ClosedRange<CGFloat>) -> String? {
-        frames
-            .filter { frame in
-                let shown = min(frame.maxY, band.upperBound) - max(frame.minY, band.lowerBound)
-                return shown >= min(frame.maxY - frame.minY, minimumVisible)
-            }
-            .max { $0.maxY < $1.maxY }?
-            .id
+    /// Нижняя на экране строка, видимая в полосе `band` (координаты содержимого: между
+    /// панелями сверху и полем ввода). В перевёрнутой ленте (`inverted`) низ экрана — начало
+    /// содержимого, и нижняя строка — с наименьшим `minY`.
+    static func lowestVisible(_ frames: [Frame], band: ClosedRange<CGFloat>, inverted: Bool = false) -> String? {
+        let shown = frames.filter { frame in
+            let shown = min(frame.maxY, band.upperBound) - max(frame.minY, band.lowerBound)
+            return shown >= min(frame.maxY - frame.minY, minimumVisible)
+        }
+        let lowest = inverted ? shown.min { $0.minY < $1.minY } : shown.max { $0.maxY < $1.maxY }
+        return lowest?.id
     }
 
     /// Серверный id сообщения для отметки: последнее чужое подтверждённое не ниже нижней

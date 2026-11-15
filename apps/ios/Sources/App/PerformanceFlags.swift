@@ -41,6 +41,15 @@ enum PerformanceFlags {
     /// Шаг 2.7. Тень входящего пузыря в светлой теме — второй заливкой со сдвигом на
     /// 0,6 pt, а не `.shadow` (отдельный проход отрисовки на каждый пузырь).
     static var chatBubbleFlatShadow: Bool { isOn(.chatBubbleFlatShadow) }
+    /// Лента переписки перевёрнута, как `ChatHistoryListNode` в Telegram и `apps/ios-chat-lab`:
+    /// строка 0 — самое новое сообщение, низ переписки — начало содержимого. Новое
+    /// сообщение встаёт снизу без пересчёта смещения, страница истории дописывается в конец
+    /// и видимое не двигает, а досчёт высоты строки сдвигает только строки над ней.
+    /// `false` — прежняя лента сверху вниз (держит низ своей пружиной `MessageListGlide`).
+    static var chatInvertedFeed: Bool { isOn(.chatInvertedFeed) }
+    /// Своя раскладка с кешем высот (`chatHeightCache`) — только в прежней ленте: её
+    /// геометрия ставит дату дня над строками дня, а перевёрнутой нужна дата после них.
+    static var chatStackLayout: Bool { chatHeightCache && !chatInvertedFeed }
 
     /// Выключатели второй волны. Включены они не «на глаз», а по автотестам, которые
     /// сравнивают оба положения: снимки пузырей (`MessageBubbleSnapshotTests`),
@@ -54,6 +63,7 @@ enum PerformanceFlags {
         case chatEstimatedHeights
         case chatBubbleLayoutCache
         case chatBubbleFlatShadow
+        case chatInvertedFeed
 
         var defaultValue: Bool {
             switch self {
@@ -65,6 +75,13 @@ enum PerformanceFlags {
             case .chatBubbleFlatShadow: true
             // Дыры между пузырями у верха ленты — `testHeightCacheKeepsChatTheSame`.
             case .chatHeightCache: false
+            // Решение владельца (15.11.2026): «прокрутку и анимации чата — как в
+            // ios-chat-lab». Включено сразу, вопреки IOS_RULES 2.3.8 (новая настройка
+            // повторяет прежнее поведение) и 13.5.2 (сначала iPhone): владелец просит именно
+            // новое поведение. Прежняя лента остаётся откатом одной строкой (`false`), оба
+            // положения сравнивает `testInvertedFeedKeepsChatTheSame`. На iPhone ещё не
+            // проверено — сценарии в описании ветки feat/ios-chat-telegram-scroll.
+            case .chatInvertedFeed: true
             }
         }
     }

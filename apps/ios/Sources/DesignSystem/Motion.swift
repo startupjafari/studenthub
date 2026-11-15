@@ -55,6 +55,11 @@ enum Motion {
         /// Палец отпустил кнопку: возврат с маленьким перелётом — у Telegram это
         /// `(w+2)/w` после `(w-8)/w`, то есть ~2 % сверх исходного размера.
         static let release = Spring(response: 0.32, dampingRatio: 0.62)
+
+        /// Подъём пузыря в меню сообщения и появление меню. Telegram: пружина m 5, k 900,
+        /// c 104 (ζ ≈ 0,775), сжатая по времени так, что успокаивается за 0,42 с
+        /// (`TELEGRAM_CHAT_ANALYSIS.md` §4): ω₀ ≈ 21 рад/с, то есть отклик ≈ 0,3 с.
+        static let menuLift = Spring(response: 0.3, dampingRatio: 0.775)
     }
 
     /// Без перелёта: перемещение, возврат, всё спокойное.
@@ -70,6 +75,15 @@ enum Motion {
     static let release = Animation.spring(Springs.release)
     /// Смена прозрачности: появление подписи, затемнение.
     static let fade = Animation.easeInOut(duration: Duration.fade)
+    /// Подъём пузыря в меню сообщения (`Springs.menuLift`).
+    static let menuLift = Animation.spring(Springs.menuLift)
+
+    /// Кривая `.spring` Telegram для любой длительности, кроме 0,5 с: Безье
+    /// (0,38; 0,7; 0,125; 1) — быстрый старт и мягкий доезд без перелёта. Кнопка «вниз»
+    /// (0,3 с), прокрутка к сообщению (0,4 с). Та же кривая для UIKit — `MotionCurve.telegram`.
+    static func telegram(duration: TimeInterval) -> Animation {
+        .timingCurve(0.38, 0.7, 0.125, 1, duration: duration)
+    }
 
     /// Доезд после жеста, продолжающий скорость пальца: от `current` к `target` при
     /// скорости `velocity` (pt/с, знак — по той же оси). Без этого элемент на отпускании
