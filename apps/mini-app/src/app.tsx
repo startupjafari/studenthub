@@ -15,7 +15,8 @@ import { SwipeTabs } from './ui/swipe-tabs'
 import { Tabs } from './ui/tabs'
 import { ScreenHeader } from './ui/screen-header'
 import { StatePlate } from './ui/state-plate'
-import { IconComplaints, IconControl, IconLogo, IconPeople, IconSupport } from './ui/icons'
+import { IconComplaints, IconControl, IconPeople, IconSupport } from './ui/icons'
+import logoUrl from './assets/logo-on-dark.png'
 import { t } from './i18n'
 import { navigate } from './lib/navigate'
 import { hideSplash } from './lib/splash'
@@ -298,13 +299,13 @@ function Outside() {
     <div className="outside">
       <div className="outside-inner">
         <p className="outside-mark">
-          {/* Обойма вокруг значка: ореол позиционируется от неё и выходит за её края. */}
-          <span className="outside-icon">
-            <span className="outside-halo" aria-hidden />
-            <IconLogo size={44} />
+          {/* Обойма вокруг знака «SH» (левые 23.5% логотипа): ореол позиционируется от неё
+              и выходит за её края. */}
+          <span className="outside-halo-box" aria-hidden>
+            <span className="outside-halo" />
           </span>
-          {/* Название продукта, а не переводимая строка: марка одинакова во всех локалях. */}
-          <span>StudentHub</span>
+          {/* Логотип для тёмного фона: полотно этого экрана тёмное в обеих темах клиента. */}
+          <img className="outside-logo" src={logoUrl} alt="StudentHub" width={825} height={192} />
         </p>
         <h1>{t('outsideTitle')}</h1>
         <p className="outside-hint">{t('outsideHint')}</p>

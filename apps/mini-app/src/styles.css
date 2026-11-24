@@ -388,24 +388,25 @@ body.full-screen .tabbar {
 }
 
 .outside-mark {
+  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin: 0;
-  font-size: 1.85em;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  width: fit-content;
+  margin: 0 auto;
 }
 
-.outside-icon {
+.outside-logo {
   position: relative;
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: #2b72e5;
+  width: auto;
+  height: 52px;
   /* Тень своего цвета, а не чёрная: на тёмном полотне чёрная невидима, а цветная
      читается как отсвет самой марки — знак встаёт НАД полотном. */
   filter: drop-shadow(0 6px 12px rgb(43 114 229 / 0.45));
+}
+
+.outside-halo-box {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 23.5%;
 }
 
 /* Ореол — источник света за маркой. Статичный: экран не запускается и ничего не ждёт,
