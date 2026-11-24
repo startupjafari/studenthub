@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { ArrowLeft, GraduationCap, Home, RotateCcw, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Home, RotateCcw, type LucideIcon } from 'lucide-react'
+import { BrandLogo } from './brand-logo'
 import { Button, buttonVariants } from './button'
 import { cn } from '../lib/utils'
 
@@ -67,13 +68,11 @@ export function StatusScreen({
           (reduced-transparency / contrast: more), а не условием в React. */}
       <div className="status-backdrop pointer-events-none absolute inset-0" aria-hidden />
 
-      {/* Тот же логотип, что в шапке сайдбара (ProductSwitcher): иконка `size-6` и
-          `text-lg font-bold`. Экран статуса показывают вне оболочки, и рядом не с чем
-          свериться — уменьшенная подпись читалась как чужая страница, а не как та же
-          система. Раскрывающегося переключателя продуктов здесь нет: выбирать нечего. */}
-      <div className="status-brand relative flex items-center gap-2 px-6 pt-6">
-        <GraduationCap className="size-6 shrink-0 text-primary" aria-hidden />
-        <span className="text-lg font-bold">StudentHub</span>
+      {/* Тот же логотип, что в шапке сайдбара (ProductSwitcher), того же размера `h-7`.
+          Экран статуса показывают вне оболочки, и рядом не с чем свериться — уменьшенная
+          подпись читалась как чужая страница, а не как та же система. Раскрывающегося переключателя продуктов здесь нет: выбирать нечего. */}
+      <div className="status-brand relative flex items-center px-6 pt-6">
+        <BrandLogo className="h-7" />
       </div>
 
       {/* Содержимое по центру свободного места: панель растянута, а читаемая колонка

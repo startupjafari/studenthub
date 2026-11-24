@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
-import { GraduationCap } from 'lucide-react'
 import { LEGAL_ROUTES, type LegalDoc } from '../../../shared/config/routes'
+import { BrandLogo } from '../../../shared/ui'
 
 interface LegalSection {
   heading: string
@@ -56,11 +56,9 @@ export function LegalDocumentView({ doc }: { doc: LegalDoc }) {
         <div className="mx-auto flex h-14 w-full max-w-3xl items-center px-4 sm:h-16">
           <Link
             href="/"
-            className="-ml-2 flex items-center gap-2 rounded-lg px-2 py-1.5 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="-ml-2 flex items-center rounded-lg px-2 py-1.5 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
           >
-            <GraduationCap className="size-5 shrink-0 text-primary" aria-hidden />
-            {/* Название продукта, а не переводимая строка: оно одинаково во всех локалях. */}
-            <span className="font-semibold tracking-tight">StudentHub</span>
+            <BrandLogo className="h-6" />
           </Link>
         </div>
       </header>

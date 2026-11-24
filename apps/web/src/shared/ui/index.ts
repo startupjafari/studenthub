@@ -97,6 +97,7 @@ export { FileUpload, type FileUploadProps } from './file-upload'
 export { MeshBrandPanel, type MeshBrandPanelProps } from './mesh-brand-panel'
 export { AuthSplitLayout, type AuthSplitLayoutProps } from './auth-split-layout'
 export { AppSplash } from './app-splash'
+export { BrandLogo, BrandMark, type BrandLogoProps } from './brand-logo'
 export {
   MediaViewer,
   VIEWER_ICON_BUTTON,
