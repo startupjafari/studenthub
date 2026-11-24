@@ -1,7 +1,7 @@
-import { GraduationCap } from 'lucide-react'
 import type { Locale } from '../config/site'
 import { SALES_EMAIL, platformLinks } from '../config/site'
 import type { Dictionary } from '../content'
+import { BrandLogo } from './brand-logo'
 import { Container } from './primitives'
 import { LanguageMenu } from './language-menu'
 
@@ -19,10 +19,7 @@ export function SiteFooter({ dict, locale }: { dict: Dictionary; locale: Locale 
       <Container className="flex flex-col gap-8">
         <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-start">
           <div className="flex max-w-sm flex-col gap-3">
-            <span className="flex items-center gap-2">
-              <GraduationCap className="size-5 text-primary" aria-hidden />
-              <span className="text-sm font-bold">StudentHub</span>
-            </span>
+            <BrandLogo className="h-6 self-start" />
             <p className="text-sm leading-relaxed text-muted-foreground">{dict.footer.tagline}</p>
           </div>
 

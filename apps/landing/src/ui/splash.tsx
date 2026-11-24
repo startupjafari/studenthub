@@ -1,12 +1,12 @@
-import { GraduationCap } from 'lucide-react'
+import { BrandLogo } from './brand-logo'
 
 /**
  * Заставка запуска: тёмное полотно с логотипом, сквозь которое «проваливаешься» на сайт.
  *
  * Тот же приём, что в платформе, перенесён правилами CSS и своим компонентом, а не
  * импортом (LANDING.md §3, §6 «Что переиспользовано из платформы»): узнаваемость бренда
- * переносится, изоляция — нет. Логотип поэтому собран здесь заново и по здешней типографике
- * — дисплейная гарнитура и трекинг, как в шапке сайта, а не как в приложении.
+ * переносится, изоляция — нет. Логотип — та же картинка, что в шапке сайта, в варианте
+ * для тёмного фона: полотно тёмное в обеих темах.
  *
  * Серверный компонент и чистый CSS, без JS. Причина та же, по которой на CSS живёт первый
  * экран (LANDING.md §4.1): анимация обязана идти, пока бандл ещё грузится. Плюс два
@@ -18,11 +18,8 @@ export function Splash() {
   return (
     // aria-hidden: содержания для скринридера здесь нет, а перехватывать фокус нечем.
     <div className="sh-splash fixed inset-0 z-[400] flex items-center justify-center" aria-hidden>
-      <div className="sh-splash__mark flex items-center gap-3">
-        <GraduationCap className="sh-splash__icon size-10 shrink-0 sm:size-12" aria-hidden />
-        <span className="font-display text-3xl font-semibold tracking-[-0.02em] sm:text-4xl">
-          StudentHub
-        </span>
+      <div className="sh-splash__mark flex items-center">
+        <BrandLogo tone="onDark" className="h-12 sm:h-14" alt="" />
       </div>
     </div>
   )
