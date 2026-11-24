@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Экран загрузки — тот же, что заставка веба (`apps/web/src/shared/ui/app-splash.tsx`,
-/// globals.css «Заставка запуска»): полотно с вигнеткой, по центру контурная шапочка и
-/// «StudentHub», за шапочкой медленно разгорается синий ореол, внизу — подпись.
+/// globals.css «Заставка запуска»): полотно с вигнеткой, по центру знак «SH» и
+/// «StudentHub», за знаком медленно разгорается синий ореол, внизу — подпись.
 ///
 /// Глубина — светом, а не движением: вигнетка уводит края назад, ореол ставит за знаком
 /// источник света, тень своего цвета отрывает знак от полотна. Сам знак после короткого
@@ -45,15 +45,7 @@ struct LaunchLoadingView: View {
                         .opacity(haloShown ? 1 : 0)
                         .allowsHitTesting(false)
 
-                    GraduationCapOutline()
-                        .stroke(
-                            LaunchPalette.brand,
-                            style: StrokeStyle(
-                                lineWidth: LaunchMetrics.icon / 12,
-                                lineCap: .round,
-                                lineJoin: .round
-                            )
-                        )
+                    StudentHubMark()
                         .frame(width: LaunchMetrics.icon, height: LaunchMetrics.icon)
                         // Тень своего цвета: на тёмном полотне чёрная невидима, а цветная
                         // читается отсветом знака на поверхности под ним.
@@ -61,10 +53,9 @@ struct LaunchLoadingView: View {
                 }
                 .frame(width: LaunchMetrics.icon, height: LaunchMetrics.icon)
 
-                Text(verbatim: "StudentHub")
+                StudentHubName(color: LaunchPalette.foreground)
                     .font(.system(size: LaunchMetrics.title, weight: .bold))
                     .tracking(-0.75)
-                    .foregroundStyle(LaunchPalette.foreground)
             }
             .scaleEffect(markShown ? 1 : 0.94)
         }
@@ -108,7 +99,6 @@ enum LaunchPalette {
     static let background = token(light: OKLCH(0.955, 0.004, 264.5), dark: OKLCH(0.142, 0.007, 264.3))
 
     static let foreground = token(light: OKLCH(0.145, 0, 0), dark: OKLCH(0.967, 0.003, 264.5))
-    static let brand = token(light: OKLCH(0.546, 0.215, 262.9), dark: OKLCH(0.573, 0.188, 259.8))
     static let muted = token(light: OKLCH(0.545, 0.023, 264.4), dark: OKLCH(0.714, 0.019, 261.3))
 
     static let halo1 = token(light: OKLCH(0.546, 0.215, 262.9), dark: OKLCH(0.573, 0.188, 259.8), alpha: (0.18, 0.28))
@@ -151,41 +141,9 @@ enum LaunchPalette {
 }
 
 private enum LaunchMetrics {
-    /// Иконка `size-12` и текст `text-4xl` веба на широком экране, `size-10`/`text-3xl` — на узком.
-    static let icon: CGFloat = 44
+    /// Текст — `text-4xl` веба. Знак крупнее прежней иконки `size-12`, а зазор уже: те же
+    /// пропорции, что в `logo-*.png` (высота строчных с выносными ≈ 0,42 знака, зазор ≈ 0,15).
+    static let icon: CGFloat = 52
     static let title: CGFloat = 33
-    static let gap: CGFloat = 18
-}
-
-/// Шапочка — тот же контур, что `GraduationCap` из lucide в заставке веба (сетка 24,
-/// штрих 2, скруглённые концы и стыки).
-private struct GraduationCapOutline: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24
-        let ox = rect.midX - 12 * s
-        let oy = rect.midY - 12 * s
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
-
-        var path = Path()
-        // Ромб-верх со скруглёнными углами.
-        path.move(to: p(21.42, 10.922))
-        path.addQuadCurve(to: p(21.401, 9.084), control: p(22.05, 10))
-        path.addLine(to: p(12.83, 5.18))
-        path.addQuadCurve(to: p(11.17, 5.18), control: p(12, 4.8))
-        path.addLine(to: p(2.6, 9.08))
-        path.addQuadCurve(to: p(2.6, 10.912), control: p(1.95, 10))
-        path.addLine(to: p(11.17, 14.82))
-        path.addQuadCurve(to: p(12.83, 14.82), control: p(12, 15.2))
-        path.closeSubpath()
-        // Кисточка.
-        path.move(to: p(22, 10))
-        path.addLine(to: p(22, 16))
-        // Тулья: половина эллипса 6 × 3 под ромбом.
-        path.move(to: p(6, 12.5))
-        path.addLine(to: p(6, 16))
-        path.addCurve(to: p(12, 19), control1: p(6, 17.66), control2: p(8.69, 19))
-        path.addCurve(to: p(18, 16), control1: p(15.31, 19), control2: p(18, 17.66))
-        path.addLine(to: p(18, 12.5))
-        return path
-    }
+    static let gap: CGFloat = 8
 }
