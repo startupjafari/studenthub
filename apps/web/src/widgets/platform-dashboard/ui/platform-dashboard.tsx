@@ -44,7 +44,6 @@ import {
   weekdayAverages,
 } from '../../../shared/ui/chart'
 import { useInView } from './use-in-view'
-import { Sparkline } from './sparkline'
 import { ChartLegend, Meter, StatTile } from './primitives'
 import { useCountUp } from '../../../shared/lib'
 
@@ -61,6 +60,11 @@ const BarChart = dynamic(() => import('../../../shared/ui/chart/bar-chart'), {
 const StackedBarChart = dynamic(() => import('../../../shared/ui/chart/stacked-bar-chart'), {
   ssr: false,
   loading: loading(200),
+})
+// Скелетон занимает слот спарклайна в плитке целиком (`h-7 w-24`), плитка не прыгает.
+const Sparkline = dynamic(() => import('../../../shared/ui/chart/sparkline'), {
+  ssr: false,
+  loading: () => <Skeleton className="size-full" />,
 })
 
 /**
