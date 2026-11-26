@@ -1,28 +1,22 @@
 'use client'
 
 import { useMemo } from 'react'
-import {
-  Bar,
-  BarChart as RBarChart,
-  CartesianGrid,
-  Cell,
-  LabelList,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import { categoryAxisWidth } from './chart-data'
-import { sequentialStep, type ChartPalette } from './palette'
-import { useReducedMotion } from './use-reduced-motion'
-import { ANIMATION_MS, ChartTooltip, axisProps } from './chart-kit'
+import { ChartAxis, HorizontalBarChart } from '@jafari/charts'
+import { integerTickCount } from './chart-data'
+import type { ChartPalette } from './palette'
+import { CHART_ANIMATION, ChartTooltip, useChartKitTheme, useChartLocale } from './chart-kit'
 
-// Горизонтальный бар для задачи «сравнить величину»: одна серия, последовательная
-// шкала (один тон, больше — темнее). Категориальные цвета здесь врали бы — вузы и
-// действия не «разные сущности со своей идентичностью», а одна величина.
+/** Строка полотна: `label` — подпись дорожки (категория), `value` — величина. */
+type PlotRow = { label: string; value: number }
+
+// Горизонтальный бар для задачи «сравнить величину»: одна серия — один тон. Категориальные
+// цвета здесь врали бы — вузы и действия не «разные сущности со своей идентичностью», а
+// одна величина, и её несут длина полосы и число у её конца.
 //
 // Горизонтальная ориентация выбрана из-за длинных подписей (названия вузов, имена
-// действий в аудите): в колонках они встают под углом и перестают читаться.
+// действий в аудите): в колонках они встают под углом и перестают читаться. Подпись
+// длиннее оси полотно обрезает многоточием; полное название — в подсказке и в скрытой
+// таблице для скринридера.
 export default function BarChart({
   labels,
   values,
@@ -38,9 +32,9 @@ export default function BarChart({
   height?: number
   ariaLabel: string
   /**
-   * Подпись ряда в подсказке. Без неё Recharts берёт имя поля данных, и в тултипе
-   * появлялось техническое «value». Ряд здесь один, поэтому по умолчанию подпись
-   * не выводится вовсе — категория уже стоит заголовком подсказки.
+   * Подпись ряда в подсказке. Ряд здесь один, поэтому по умолчанию подпись не выводится
+   * вовсе — категория уже стоит заголовком подсказки, а техническое имя поля данных
+   * («value») пользователю показывать нельзя.
    */
   seriesName?: string
   /**
@@ -51,83 +45,62 @@ export default function BarChart({
    */
   valueLabel?: (value: number) => string
 }) {
-  const reduced = useReducedMotion()
-  const max = Math.max(...values, 1)
-  const rows = useMemo(
+  const theme = useChartKitTheme(palette)
+  const { locale, nf } = useChartLocale()
+  // Подписи повторяются: на платформе двести вузов, и одноимённые среди них есть
+  // («Агротехнический колледж»). Полотно различает дорожки по позиции, а не по подписи.
+  const rows = useMemo<PlotRow[]>(
     () => labels.map((label, i) => ({ label, value: values[i] ?? 0 })),
     [labels, values],
   )
-  // Место справа под число: без запаса подпись самой длинной полосы уезжает за край.
-  const gutter = valueLabel ? Math.max(40, valueLabel(max).length * 8 + 12) : 12
+  const format = valueLabel ?? ((v: number) => nf.format(v))
 
   return (
-    <div style={{ height }} role="group" aria-label={ariaLabel}>
-      <ResponsiveContainer width="100%" height="100%">
-        <RBarChart
-          data={rows}
-          layout="vertical"
-          margin={{ top: 4, right: gutter, bottom: 0, left: 0 }}
-          title={ariaLabel}
-        >
-          {/* Сетка только по величине: на дорожках категорий линии не нужны.
-              При числах у полос сетку и ось убираем — величина уже подписана. */}
-          {!valueLabel && <CartesianGrid stroke={palette.grid} horizontal={false} />}
-          <XAxis
-            type="number"
-            {...axisProps(palette)}
-            allowDecimals={false}
-            tickCount={5}
-            hide={!!valueLabel}
+    <HorizontalBarChart<PlotRow>
+      data={rows}
+      xKey="label"
+      yKey="value"
+      // Имя ряда — заголовок колонки в скрытой таблице для скринридера; в подсказку оно
+      // попадает, только если задано явно (см. `seriesName`).
+      label={seriesName ?? ariaLabel}
+      color={palette.series[0]}
+      height={height}
+      title={ariaLabel}
+      theme={theme}
+      locale={locale}
+      animation={CHART_ANIMATION}
+      legend={false}
+      // Скругление только на конце данных; полосу не даём распухать на весь слот —
+      // остаток дорожки остаётся воздухом.
+      barRadius={4}
+      maxBarSize={24}
+      labels={!!valueLabel}
+      valueFormatter={(v) => format(v)}
+      xAxis={{ type: 'category' }}
+      // С числами у полос ось величины и сетку убираем — величина уже подписана. Ось
+      // подписей дорожек тогда рисуется дочерним `ChartAxis`: у горизонтального бара
+      // встроенная левая ось выключается вместе с осью величины.
+      yAxis={valueLabel ? { hidden: true } : { tickCount: integerTickCount(values) }}
+      grid={valueLabel ? false : { vertical: true, horizontal: false }}
+      tooltip={{
+        render: (data, active) => (
+          <ChartTooltip
+            title={data.title}
+            // Одна серия: ключ-кружок ничего не различает, а имя — только если задано.
+            marker={false}
+            items={data.rows.map((r) => ({
+              key: r.key,
+              label: seriesName,
+              // В подсказке — само число, а единицу называет `seriesName` («85 %»):
+              // формат подписи у полосы (`valueLabel`) уже содержит её и удвоил бы.
+              value: nf.format(rows[active.position]?.value ?? 0),
+              color: r.color,
+            }))}
           />
-          <YAxis
-            type="category"
-            dataKey="label"
-            {...axisProps(palette)}
-            width={categoryAxisWidth(labels)}
-            interval={0}
-          />
-          <Tooltip
-            // Подсветка всей дорожки: цель наведения — строка, а не сама полоса,
-            // иначе в тонкую полосу приходится попадать курсором.
-            cursor={{ fill: palette.axis, fillOpacity: 0.12 }}
-            // Одна серия: имя ей не нужно — подпись дорожки уже стоит в заголовке
-            // подсказки, а второй раз она читается как «Группы · Группы».
-            content={(props) => <ChartTooltip {...props} marker={false} />}
-            isAnimationActive={false}
-          />
-          <Bar
-            dataKey="value"
-            name={seriesName}
-            // Скругление только на конце данных, у базовой линии — прямой угол.
-            radius={[0, 4, 4, 0]}
-            // Полосу не даём распухать на весь слот: остаток дорожки — воздух.
-            maxBarSize={24}
-            // Полоса под курсором получает обводку цветом поверхности — отклик виден
-            // и на тёмном шаге шкалы, где изменение краски почти не читается.
-            activeBar={{ stroke: palette.ink, strokeWidth: 1, strokeOpacity: 0.35 }}
-            isAnimationActive={!reduced}
-            animationDuration={ANIMATION_MS}
-          >
-            {/* Ключ по позиции, а не по подписи: подписи повторяются — на платформе
-                двести вузов, и одноимённые среди них есть («Агротехнический колледж»).
-                React ругался на дубль ключа и грозил склеить или потерять полосу.
-                Позиция здесь и есть личность ячейки: Cell — это слот дорожки, он
-                целиком задан местом в `rows`, а не содержимым строки. */}
-            {rows.map((row, i) => (
-              <Cell key={i} fill={sequentialStep(palette, row.value / max)} />
-            ))}
-            {valueLabel && (
-              <LabelList
-                position="right"
-                offset={8}
-                fill={palette.ink}
-                fontSize={11}
-                valueAccessor={(entry) => valueLabel(Number(entry.value) || 0)}
-              />
-            )}
-          </Bar>
-        </RBarChart>
-      </ResponsiveContainer>
-    </div>
+        ),
+      }}
+    >
+      {valueLabel ? <ChartAxis position="left" /> : null}
+    </HorizontalBarChart>
   )
 }

@@ -30,7 +30,7 @@ import { adminUserKeys, fetchUsers } from '../../../entities/user'
 import { auditKeys, fetchAudit } from '../../../entities/audit'
 import { useAdminListLive } from '../../../entities/admin-list'
 
-// Тяжёлый recharts — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
+// Полотна графиков (Jafari Charts) — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
 // Опции у каждого вызова свои: SWC-трансформ next/dynamic читает их статически.
 const BarChart = dynamic(() => import('../../../shared/ui/chart/bar-chart'), {
   ssr: false,

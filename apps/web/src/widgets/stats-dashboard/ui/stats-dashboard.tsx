@@ -48,7 +48,8 @@ import {
   type ChartSeries,
 } from '../../../shared/ui/chart'
 
-// Тяжёлый recharts — только на клиенте, со скелетоном (docs/FRONTEND_RULES.md §4, §11).
+// Полотна графиков (Jafari Charts) — только на клиенте, со скелетоном
+// (docs/FRONTEND_RULES.md §4, §11).
 // Опции у каждого вызова свои: SWC-трансформ next/dynamic читает их статически и
 // принимает только объектный литерал на месте — вынесенная в переменную общая
 // константа роняет сборку («next/dynamic options must be an object literal»).

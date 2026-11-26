@@ -25,7 +25,7 @@ import { applicationKeys, fetchQueueStats } from '../../../entities/application-
 import { DeanTodayBlock } from '../../../widgets/today'
 import { ExportReportButton } from '../../../features/export-analytics-report'
 
-// Тяжёлый recharts — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
+// Полотна графиков (Jafari Charts) — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
 // Опции у вызова свои: SWC-трансформ next/dynamic читает их статически и принимает
 // только объектный литерал на месте.
 const BarChart = dynamic(() => import('../../../shared/ui/chart/bar-chart'), {

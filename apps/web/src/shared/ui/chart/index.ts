@@ -1,9 +1,10 @@
 // Публичный вход набора графиков.
 //
-// Здесь только то, что НЕ тянет recharts: палитра, тема, раскладка данных. Сами
-// полотна (`line-chart`, `bar-chart`, `stacked-bar-chart`) сюда не реэкспортируются
-// намеренно — их подключают напрямую через `next/dynamic` (FRONTEND_RULES §4, §11),
-// иначе recharts приехал бы в основной бандл всем, кто импортирует `shared/ui`.
+// Здесь только то, что НЕ тянет `@jafari/charts`: палитра, тема, раскладка данных,
+// легенда и теплокарта разметкой. Сами полотна (`line-chart`, `bar-chart`,
+// `stacked-bar-chart`, `funnel-chart`, `sparkline`) сюда не реэкспортируются намеренно —
+// их подключают напрямую через `next/dynamic` (FRONTEND_RULES §4, §11), иначе Jafari
+// Charts приехал бы в основной бандл всем, кто импортирует `shared/ui`.
 export { chartPalette, sequentialStep, type ChartPalette } from './palette'
 export { ActivityGrid } from './activity-grid'
 export { ChartLegend } from './chart-legend'
@@ -17,13 +18,4 @@ export {
 } from './day-profile'
 export { useChartTheme } from './use-chart-theme'
 export { useSeriesToggle } from './use-series-toggle'
-export { useReducedMotion } from './use-reduced-motion'
-export {
-  categoryAxisWidth,
-  categoryRowHeight,
-  seriesOpacity,
-  toRows,
-  topVisibleKey,
-  type ChartRow,
-  type ChartSeries,
-} from './chart-data'
+export { toRows, type ChartRow, type ChartSeries } from './chart-data'
