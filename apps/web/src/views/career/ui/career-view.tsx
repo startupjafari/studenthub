@@ -68,13 +68,18 @@ import {
 } from '../../../shared/ui'
 import { ChartLegend, useChartTheme, type ChartPalette } from '../../../shared/ui/chart'
 
-// Тяжёлый recharts — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
+// Полотна графиков (Jafari Charts) — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
 const BarChart = dynamic(() => import('../../../shared/ui/chart/bar-chart'), {
   ssr: false,
   loading: () => <Skeleton className="h-56 w-full" />,
 })
 
 const LineChart = dynamic(() => import('../../../shared/ui/chart/line-chart'), {
+  ssr: false,
+  loading: () => <Skeleton className="h-56 w-full" />,
+})
+
+const FunnelChart = dynamic(() => import('../../../shared/ui/chart/funnel-chart'), {
   ssr: false,
   loading: () => <Skeleton className="h-56 w-full" />,
 })
@@ -294,7 +299,9 @@ function StaffOverview() {
               ) : funnelValues.every((v) => v === 0) ? (
                 <EmptyState title={tA('noData')} className="border-0 p-6" />
               ) : (
-                <BarChart
+                // Воронка, а не полосы: доля от первого шага и потери между шагами
+                // подписаны на полотне — «где теряем» не приходится считать в уме.
+                <FunnelChart
                   ariaLabel={tA('chartFunnel')}
                   palette={palette}
                   height={220}
