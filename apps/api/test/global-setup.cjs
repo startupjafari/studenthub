@@ -1,4 +1,4 @@
-const { execSync } = require('node:child_process')
+const { execFileSync } = require('node:child_process')
 const path = require('node:path')
 const { readTestDbUrl } = require('./read-test-db.cjs')
 
@@ -6,9 +6,19 @@ const { readTestDbUrl } = require('./read-test-db.cjs')
 // (§11 — db push допустим только для тестовой БД).
 module.exports = async () => {
   const repoRoot = path.join(__dirname, '..', '..', '..')
-  execSync('pnpm exec prisma db push --skip-generate --accept-data-loss', {
+  const databaseUrl = readTestDbUrl()
+  const env = { ...process.env, DATABASE_URL: databaseUrl }
+  const schemaName = new URL(databaseUrl).searchParams.get('schema') || 'public'
+  const schema = `"${schemaName.replaceAll('"', '""')}"`
+  execFileSync('pnpm', ['exec', 'prisma', 'db', 'execute', '--stdin'], {
     cwd: repoRoot,
-    env: { ...process.env, DATABASE_URL: readTestDbUrl() },
+    env,
+    input: `CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA ${schema};`,
+    stdio: ['pipe', 'inherit', 'inherit'],
+  })
+  execFileSync('pnpm', ['exec', 'prisma', 'db', 'push', '--skip-generate', '--accept-data-loss'], {
+    cwd: repoRoot,
+    env,
     stdio: 'inherit',
   })
 }

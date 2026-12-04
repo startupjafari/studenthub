@@ -16,7 +16,7 @@ if (databaseUrl === readEnv('DATABASE_URL')) {
   console.error('DATABASE_URL_TEST совпадает с DATABASE_URL — прогон затёр бы рабочие данные')
   process.exit(1)
 }
-// Вторая страховка к сравнению выше: ниже идёт --force-reset, и цена ошибки в конфиге — снесённая база.
+// Вторая страховка к сравнению выше: ниже удаляется схема, и цена ошибки в конфиге — снесённая база.
 if (!/test|e2e/i.test(new URL(databaseUrl).pathname)) {
   console.error(
     `Отказываюсь сбрасывать БД "${new URL(databaseUrl).pathname.slice(1)}": имя не похоже на тестовое`,
@@ -24,11 +24,12 @@ if (!/test|e2e/i.test(new URL(databaseUrl).pathname)) {
   process.exit(1)
 }
 
-function run(cmd, args) {
+function run(cmd, args, input) {
   try {
     execFileSync(cmd, args, {
       cwd: ROOT,
-      stdio: 'inherit',
+      input,
+      stdio: [input === undefined ? 'inherit' : 'pipe', 'inherit', 'inherit'],
       env: {
         ...process.env,
         DATABASE_URL: databaseUrl,
@@ -46,10 +47,20 @@ function run(cmd, args) {
 }
 
 // Тестовую БД проект ведёт через db push, а не миграции (BACKEND_RULES §11): истории миграций
-// в ней нет. --force-reset даёт чистую схему на каждый прогон, поэтому тесты не зависят от
-// мусора, оставленного предыдущим. Для не-тестовой БД это запрещено — отсюда две проверки выше.
+// в ней нет. Пересоздаём схему отдельно, чтобы поставить pg_trgm до создания GIN-индекса.
 console.log('e2e: пересоздаю схему тестовой БД')
-run('npx', ['--no-install', 'prisma', 'db', 'push', '--skip-generate', '--force-reset'])
+const schemaName = new URL(databaseUrl).searchParams.get('schema') || 'public'
+const schema = `"${schemaName.replaceAll('"', '""')}"`
+run(
+  'pnpm',
+  ['exec', 'prisma', 'db', 'execute', '--stdin'],
+  `BEGIN;
+   DROP SCHEMA IF EXISTS ${schema} CASCADE;
+   CREATE SCHEMA ${schema};
+   CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA ${schema};
+   COMMIT;`,
+)
+run('pnpm', ['exec', 'prisma', 'db', 'push', '--skip-generate'])
 // Фикстура: аккаунты по ролям, вуз с факультетом и группой, инвайт для регистрации и
 // одна запись КАТО — `University.city` хранит код, и без справочника город вуза не во
 // что резолвить. Полного справочника здесь нет намеренно: тестам хватает города вуза,
