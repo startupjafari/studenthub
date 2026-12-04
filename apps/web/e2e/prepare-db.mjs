@@ -53,7 +53,7 @@ const schemaName = new URL(databaseUrl).searchParams.get('schema') || 'public'
 const schema = `"${schemaName.replaceAll('"', '""')}"`
 run(
   'pnpm',
-  ['exec', 'prisma', 'db', 'execute', '--stdin'],
+  ['exec', 'prisma', 'db', 'execute', '--schema', 'prisma/schema', '--stdin'],
   `BEGIN;
    DROP SCHEMA IF EXISTS ${schema} CASCADE;
    CREATE SCHEMA ${schema};
