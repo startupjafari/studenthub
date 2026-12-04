@@ -69,7 +69,7 @@
   },
   "pnpm": {
     "auditConfig": {
-      "_comment": "Находки, для которых совместимого обновления нет. (1) stream-json (GHSA-hqr4-qq8f-hg3x, GHSA-mjw6-4jj6-33hc) и decode-uri-component — транзитивные зависимости клиента minio. Патч stream-json есть (3.6.0), но взять его нельзя: minio 8.0.7 (последняя на 10.10.2026) делает require(\"stream-json/jsonl/Parser.js\"), а в 3.x файл называется parser.js и лежит под src/ — карта exports \"./*\": \"./src/*\" ведёт на ./src/jsonl/Parser.js, которого не существует. На регистрозависимой ФС это падение на старте. Сюда же decode-uri-component GHSA-qr28-fpjm-wq7f: патч только в 0.5.1, а с 0.4 пакет стал ESM-only, тогда как query-string из minio подключает его через require(). Снять, когда minio уедет с этих пакетов. (2) braces GHSA-vfj7-8cjw-p6xm: исправленной версии не существует вовсе — уязвимы все <=3.0.3, а 3.0.3 последняя; пакет приходит транзитивно через micromatch из сборочного инструментария. Снять, когда выйдет патч. (3) zod GHSA-mrhx-c7xc-m3w5: исправлен только в 4.6.6, в линейке 3.x патча нет — нужен переход на zod 4. Память исчерпывается лишь на огромных коллекциях, а тело запроса и так ограничено bodyLimit Fastify. Снять с переходом на zod 4. (4) Временно, с 06.11.2026: glob GHSA-3g3m-2fjr-6pw4 и minimatch GHSA-g3hv-75wg-m249 — транзитивно через @fastify/static (из @nestjs/platform-fastify). Исправлены только в glob 14 / minimatch 11, а @fastify/static перешёл на glob 14 в 10.1.9 (04.11) — моложе выдержки minimumReleaseAge (7 суток). Снять после 13.11.2026, обновив @fastify/static.",
+      "_comment": "Находки, для которых совместимого обновления нет. (1) stream-json (GHSA-hqr4-qq8f-hg3x, GHSA-mjw6-4jj6-33hc) и decode-uri-component — транзитивные зависимости клиента minio. Патч stream-json есть (3.6.0), но взять его нельзя: minio 8.0.7 (последняя на 10.10.2026) делает require(\"stream-json/jsonl/Parser.js\"), а в 3.x файл называется parser.js и лежит под src/ — карта exports \"./*\": \"./src/*\" ведёт на ./src/jsonl/Parser.js, которого не существует. На регистрозависимой ФС это падение на старте. Сюда же decode-uri-component GHSA-qr28-fpjm-wq7f: патч только в 0.5.1, а с 0.4 пакет стал ESM-only, тогда как query-string из minio подключает его через require(). Снять, когда minio уедет с этих пакетов. (2) braces GHSA-vfj7-8cjw-p6xm: исправленной версии не существует вовсе — уязвимы все <=3.0.3, а 3.0.3 последняя; пакет приходит транзитивно через micromatch из сборочного инструментария. Снять, когда выйдет патч. (3) zod GHSA-mrhx-c7xc-m3w5: исправлен только в 4.6.6, в линейке 3.x патча нет — нужен переход на zod 4. Память исчерпывается лишь на огромных коллекциях, а тело запроса и так ограничено bodyLimit Fastify. Снять с переходом на zod 4.",
       "ignoreGhsas": [
         "GHSA-vcc3-ghjq-m6fr",
         "GHSA-528h-pc64-c93x",
@@ -77,9 +77,7 @@
         "GHSA-mjw6-4jj6-33hc",
         "GHSA-vfj7-8cjw-p6xm",
         "GHSA-mrhx-c7xc-m3w5",
-        "GHSA-qr28-fpjm-wq7f",
-        "GHSA-3g3m-2fjr-6pw4",
-        "GHSA-g3hv-75wg-m249"
+        "GHSA-qr28-fpjm-wq7f"
       ]
     },
     "onlyBuiltDependencies": [
@@ -102,12 +100,19 @@
       "js-yaml@^5": "^5.2.2",
       "postcss": "^8.5.18",
       "nanoid@^3": "^3.3.18",
-      "@fastify/static": "^10.1.1",
+      "@fastify/static": "^10.1.9",
+      "@fastify/static>glob": "^14.0.6",
+      "@sentry/bundler-plugins>glob": "^14.0.6",
+      "glob@^14>minimatch": "^11.0.8",
       "brace-expansion@^5": "^5.0.9",
       "axios": "^1.20.0",
       "undici@^7": "^7.30.1",
       "@nestjs/platform-fastify": "^11.2.4",
-      "engine.io": "^6.6.10",
+      "engine.io": "^6.6.12",
+      "ws@^8": "^8.23.0",
+      "effect@^3": "^3.22.1",
+      "terser@^5": "^5.51.3",
+      "fast-xml-parser@^5": "^5.12.1",
       "hono": "^4.12.34",
       "ip-address": "^10.7.4",
       "qs": "^6.16.1",
