@@ -70,7 +70,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@fastify/static": "^10.1.8",
+    "@fastify/static": "^10.1.9",
     "@nestjs/cli": "^11.0.10",
     "@nestjs/schematics": "^11.0.9",
     "@nestjs/testing": "^11.2.8",
