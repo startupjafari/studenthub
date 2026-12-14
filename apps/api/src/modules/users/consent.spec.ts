@@ -174,7 +174,7 @@ describe('UserService.acceptConsent', () => {
 describe('AuthService.getMe: флаг consentRequired', () => {
   it('профиль дополняется флагом из состояния согласия', async () => {
     const users = {
-      findById: jest.fn().mockResolvedValue({ id: 'u1', email: 'a@b.kz' }),
+      findOwnProfile: jest.fn().mockResolvedValue({ id: 'u1', email: 'a@b.kz' }),
       consentState: jest.fn().mockResolvedValue(consentStateOf(current({ consentVersion: 'old' }))),
     }
     const service = new AuthService(
