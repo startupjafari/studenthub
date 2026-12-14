@@ -159,15 +159,26 @@ test.describe('Вход по ЭЦП', () => {
   test('NCALayer не запущен — подсказка со ссылкой, challenge не тратится', async ({ page }) => {
     await fakeNcaLayer(page, 'refuse')
     const api = await serveEdsApi(page)
+    // Подсказка — тост с кнопкой «Скачать NCALayer», которая открывает сайт НУЦ через
+    // window.open. Наружу из CI не ходим: записываем, что страница попросила открыть.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __opened: unknown[] }
+      w.__opened = []
+      window.open = (...args: unknown[]) => {
+        w.__opened.push(args)
+        return null
+      }
+    })
 
     await page.goto('/login')
     await edsButton(page).click()
 
     await expect(page.getByText('NCALayer не отвечает')).toBeVisible()
-    await expect(page.getByRole('link', { name: /Скачать NCALayer/ })).toHaveAttribute(
-      'href',
-      'https://ncl.pki.gov.kz/',
+    await page.getByRole('button', { name: /Скачать NCALayer/ }).click()
+    const opened = await page.evaluate(
+      () => (window as unknown as { __opened: unknown[][] }).__opened,
     )
+    expect(opened).toEqual([['https://ncl.pki.gov.kz/', '_blank', 'noopener,noreferrer']])
     expect(api.challenges()).toBe(0)
     await expect(page).toHaveURL(/\/login/)
   })
