@@ -90,7 +90,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^9.39.1",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.0.1",
     "shadcn": "^4.24.1",
     "size-limit": "^12.1.0",
     "tailwindcss": "^4.3.5",
