@@ -18,7 +18,8 @@ export const metadata: Metadata = {
   description: 'Закрытая многоролевая образовательная платформа для университетов',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'StudentHub', statusBarStyle: 'default' },
-  // iOS не поддерживает SVG для apple-touch-icon — отдаём PNG 180×180 на белом фоне.
+  // iOS не поддерживает SVG для apple-touch-icon — отдаём PNG 180×180 на тёмной подложке,
+  // как иконки PWA и нативных приложений.
   icons: {
     icon: [
       { url: '/icon.svg', type: 'image/svg+xml' },

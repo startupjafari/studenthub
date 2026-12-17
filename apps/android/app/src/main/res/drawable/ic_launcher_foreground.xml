@@ -1,27 +1,62 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Шапочка из иконки веба (apps/web/public/icon.svg) без синей подложки: подложку
-  рисует слой background. Исходные координаты 512×512 ужаты в 1/7 и поставлены в
-  центр холста 108dp — так знак целиком лежит в безопасной зоне 66dp.
+  Знак SH из apps/web/public/brand/mark-on-dark.svg: синяя объёмная S и белая H.
+  Тёмную подложку рисует слой background. Исходные координаты 442×437 ужаты до 0,128
+  и поставлены в центр холста 108dp: самая дальняя вершина знака лежит в 31dp от
+  центра, то есть внутри безопасного круга 66dp — круглая маска углы не срежет.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:scaleX="0.142857"
-        android:scaleY="0.142857"
-        android:translateX="16.857"
-        android:translateY="20">
+        android:scaleX="0.128"
+        android:scaleY="0.128"
+        android:translateX="25.712"
+        android:translateY="26.032">
         <path
-            android:fillColor="@color/brand_on_primary"
-            android:pathData="M256,96L448,192L256,288L64,192Z" />
+            android:fillColor="#00B3FB"
+            android:pathData="M214,0L214,70L73,157L0,125Z" />
         <path
-            android:fillColor="@color/brand_primary_container"
-            android:pathData="M144,236v84c0,34 50,60 112,60s112,-26 112,-60v-84l-112,56 -112,-56Z" />
+            android:fillColor="#0068DC"
+            android:pathData="M214,70L214,102L103,169L73,157Z" />
+        <path android:pathData="M0,125L73,157L103,169L214,228L148,273L0,197Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="14"
+                    android:startY="124"
+                    android:endX="160"
+                    android:endY="271"
+                    android:startColor="#01C8FD"
+                    android:endColor="#0072FC" />
+            </aapt:attr>
+        </path>
         <path
-            android:fillColor="@color/brand_on_primary"
-            android:pathData="M448,192a8,8 0 0,1 8,8v80a8,8 0 0,1 -16,0v-80a8,8 0 0,1 8,-8Z" />
+            android:fillColor="#0059FB"
+            android:pathData="M214,228L214,437L148,399L148,273Z" />
+        <path android:pathData="M0,238L148,316L148,399L0,315Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="-2"
+                    android:startY="256"
+                    android:endX="151"
+                    android:endY="378"
+                    android:startColor="#01B4FC"
+                    android:endColor="#0067FD" />
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#FDFDFD"
+            android:pathData="M242,7L308,49L308,159L378,193L378,279L308,241L308,393L242,434Z" />
+        <path
+            android:fillColor="#FDFDFD"
+            android:pathData="M378,89L442,125L442,148L378,166Z" />
+        <path
+            android:fillColor="#D9E7FB"
+            android:pathData="M378,166L442,148L442,313L378,352Z" />
     </group>
 </vector>

@@ -1,5 +1,5 @@
-import { GraduationCap } from 'lucide-react'
 import type { RoleTab } from '../../content/types'
+import { BrandLogo } from '../brand-logo'
 
 /**
  * Макет рабочего окна платформы для выбранной роли.
@@ -38,10 +38,7 @@ export function AppMock({ role, appName }: { role: RoleTab; appName: string }) {
       <div className="flex">
         {/* Боковое меню — оно и меняется от роли к роли */}
         <nav className="hidden w-44 shrink-0 flex-col gap-1 border-r border-border bg-muted/30 p-3 sm:flex">
-          <span className="mb-2 flex items-center gap-1.5 px-1">
-            <GraduationCap className="size-4 text-primary" aria-hidden />
-            <span className="text-[0.7rem] font-bold">{appName}</span>
-          </span>
+          <BrandLogo className="mb-2 h-4 self-start px-1" alt={appName} />
 
           {role.nav.map((item, index) => (
             <span

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, type PointerEvent } from 'react'
-import { GraduationCap } from 'lucide-react'
+import { BrandLogo } from './brand-logo'
 
 export interface MeshBrandPanelProps {
   title: string
@@ -46,10 +46,8 @@ export function MeshBrandPanel({ title, subtitle, copyright }: MeshBrandPanelPro
         className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/25 to-transparent"
       />
 
-      <div className="relative flex items-center gap-2">
-        <GraduationCap className="size-7" aria-hidden />
-        <span className="text-xl font-bold">StudentHub</span>
-      </div>
+      {/* Белый вариант: на синей заливке панели цветная «S» логотипа сливается с фоном. */}
+      <BrandLogo tone="mono" className="relative h-8 self-start" />
 
       <div className="relative">
         <h1 className="text-3xl leading-tight font-bold">{title}</h1>

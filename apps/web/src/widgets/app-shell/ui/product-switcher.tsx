@@ -4,8 +4,10 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { HoverCard as HoverCardPrimitive } from 'radix-ui'
-import { Briefcase, Check, GraduationCap } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Briefcase, Check } from 'lucide-react'
 import { cn } from '../../../shared/lib/utils'
+import { BrandLogo, BrandMark } from '../../../shared/ui'
 
 /** Корень карьерного продукта. Всё, что под ним, считается «Карьерой». */
 const CAREER_ROOT = '/career'
@@ -43,8 +45,7 @@ export function ProductSwitcher({
         href={homeHref}
         className="-ml-1.5 flex shrink-0 items-center gap-2 rounded-lg px-1.5 py-1 whitespace-nowrap outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
       >
-        <GraduationCap className="size-6 shrink-0 text-primary" aria-hidden />
-        <span className="text-lg font-bold leading-none">StudentHub</span>
+        <BrandLogo className="h-7" />
       </Link>
     )
   }
@@ -59,11 +60,12 @@ export function ProductSwitcher({
           type="button"
           className="-ml-1.5 flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-left whitespace-nowrap outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30"
         >
-          <GraduationCap className="size-6 shrink-0 text-primary" aria-hidden />
           <span className="flex flex-col leading-none">
-            <span className="text-lg font-bold">StudentHub</span>
+            <BrandLogo className="h-7" />
+            {/* Подпись продукта — под надписью, а не под знаком: отступ равен ширине
+                знака «SH» вместе с зазором (27% ширины логотипа при высоте h-7). */}
             {onCareer && (
-              <span className="mt-0.5 text-[0.6875rem] font-semibold tracking-wide text-primary uppercase">
+              <span className="mt-0.5 pl-8 text-[0.6875rem] font-semibold tracking-wide text-primary uppercase">
                 {t('career.short')}
               </span>
             )}
@@ -80,14 +82,14 @@ export function ProductSwitcher({
         >
           <ProductLink
             href={homeHref}
-            icon={GraduationCap}
+            icon={<BrandMark className="size-5" />}
             title="StudentHub"
             subtitle={t('main.hint')}
             active={!onCareer}
           />
           <ProductLink
             href={careerHref}
-            icon={Briefcase}
+            icon={<Briefcase className="size-4" aria-hidden />}
             title={t('career.title')}
             subtitle={t('career.hint')}
             active={onCareer}
@@ -100,13 +102,13 @@ export function ProductSwitcher({
 
 function ProductLink({
   href,
-  icon: Icon,
+  icon,
   title,
   subtitle,
   active,
 }: {
   href: string
-  icon: typeof GraduationCap
+  icon: ReactNode
   title: string
   subtitle: string
   active: boolean
@@ -126,7 +128,7 @@ function ProductLink({
           active ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground',
         )}
       >
-        <Icon className="size-4" aria-hidden />
+        {icon}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-sm font-semibold">{title}</span>

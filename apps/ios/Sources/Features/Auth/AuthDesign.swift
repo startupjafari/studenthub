@@ -17,8 +17,6 @@ enum AuthPalette {
     static let backdropTop = adaptive(dark: (7, 21, 47), light: (230, 238, 252))
     /// Низ фона: `#0D1117` в тёмной теме, `#F5F7FB` в светлой.
     static let backdropBottom = adaptive(dark: (13, 17, 23), light: (245, 247, 251))
-    /// Primary Blue `#2D73E5` — плашка знака.
-    static let brandBlue = Color(red: 45 / 255, green: 115 / 255, blue: 229 / 255)
     /// Accent Blue `#1677FF` — едва заметный отсвет в углу фона.
     static let accentBlue = Color(red: 22 / 255, green: 119 / 255, blue: 255 / 255)
     /// Сила отсвета: на светлом фоне тот же синий заметнее, его меньше.
@@ -78,71 +76,90 @@ struct AuthBackdrop: View {
 
 // MARK: - Знак
 
-/// Знак StudentHub — академическая шапочка, тот же рисунок, что в QR и документах
-/// сервера (`common/brand/brand-mark.ts`): ромб, тулья, кисточка в сетке 24×24.
-struct StudentHubGlyph: Shape {
-    /// Части знака. По отдельности они нужны экрану запуска: каждая обводится своим
-    /// штрихом, и знак прорисовывается целиком, а не деталь за деталью.
-    enum Part: CaseIterable {
-        case board, crown, tassel
+/// Знак StudentHub — изометрическая «SH»: объёмная синяя «S» и «H» цвета текста. Тот же
+/// рисунок, что `apps/web/public/brand/mark-*.svg` и знак в QR и документах сервера
+/// (`common/brand/brand-mark.ts`): восемь граней в сетке 442×437.
+///
+/// Рисуется векторно на `Canvas`, а не картинкой из каталога ассетов: знак чёткий в любом
+/// размере, а сборка без Mac (xtool) каталог не компилирует — картинки в ней бы не было.
+/// «H» следует теме: белая на тёмном фоне, тёмно-синяя на светлом.
+struct StudentHubMark: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let scheme = colorScheme
+        Canvas { context, size in
+            Self.draw(in: context, rect: CGRect(origin: .zero, size: size), scheme: scheme)
+        }
+        .aspectRatio(Self.box.width / Self.box.height, contentMode: .fit)
+        .accessibilityHidden(true)
     }
 
-    /// `nil` — весь знак.
-    var part: Part?
+    /// Сетка исходника: `viewBox="0 0 442 437"`.
+    static let box = CGSize(width: 442, height: 437)
 
-    init(_ part: Part? = nil) {
-        self.part = part
-    }
+    /// Голубой «Hub» в названии — `#00ADFB`, как в `logo-*.png`.
+    static let hubBlue = color(0x00ADFB)
 
-    func path(in rect: CGRect) -> Path {
-        let s = min(rect.width, rect.height) / 24
-        let ox = rect.midX - 12 * s
-        let oy = rect.midY - 12 * s
+    /// Рисует знак в `rect` по центру, с сохранением пропорций. Отдельно от вида — для
+    /// чужих `Canvas`: QR-код ставит знак в свой центр.
+    static func draw(in context: GraphicsContext, rect: CGRect, scheme: ColorScheme) {
+        let s = min(rect.width / box.width, rect.height / box.height)
+        let ox = rect.midX - box.width / 2 * s
+        let oy = rect.midY - box.height / 2 * s
         func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
-        func includes(_ candidate: Part) -> Bool { part == nil || part == candidate }
+        func face(_ points: [(CGFloat, CGFloat)]) -> Path {
+            var path = Path()
+            path.addLines(points.map { p($0.0, $0.1) })
+            path.closeSubpath()
+            return path
+        }
+        func gradient(_ from: UInt32, _ to: UInt32, _ start: CGPoint, _ end: CGPoint) -> GraphicsContext.Shading {
+            .linearGradient(Gradient(colors: [color(from), color(to)]), startPoint: start, endPoint: end)
+        }
 
-        var path = Path()
-        if includes(.board) {
-            // Ромб-верх.
-            path.move(to: p(12, 3.4))
-            path.addLine(to: p(22.6, 8.6))
-            path.addLine(to: p(12, 13.8))
-            path.addLine(to: p(1.4, 8.6))
-            path.closeSubpath()
-        }
-        if includes(.crown) {
-            // Тулья.
-            path.move(to: p(6.4, 11.4))
-            path.addLine(to: p(6.4, 15.3))
-            path.addCurve(to: p(12, 18.1), control1: p(6.4, 16.9), control2: p(8.9, 18.1))
-            path.addCurve(to: p(17.6, 15.3), control1: p(15.1, 18.1), control2: p(17.6, 16.9))
-            path.addLine(to: p(17.6, 11.4))
-            path.addLine(to: p(12, 14.2))
-            path.closeSubpath()
-        }
-        if includes(.tassel) {
-            // Кисточка.
-            path.addRoundedRect(
-                in: CGRect(origin: p(20.4, 9.4), size: CGSize(width: 1.5 * s, height: 5 * s)),
-                cornerSize: CGSize(width: 0.75 * s, height: 0.75 * s)
-            )
-            path.addEllipse(in: CGRect(origin: p(21.15 - 1.35, 15.4 - 1.35), size: CGSize(width: 2.7 * s, height: 2.7 * s)))
-        }
-        return path
+        // «S»: верх, тёмная полоска под ним, середина, правая стенка, низ.
+        context.fill(face([(214, 0), (214, 70), (73, 157), (0, 125)]), with: .color(color(0x00B3FB)))
+        context.fill(face([(214, 70), (214, 102), (103, 169), (73, 157)]), with: .color(color(0x0068DC)))
+        context.fill(
+            face([(0, 125), (73, 157), (103, 169), (214, 228), (148, 273), (0, 197)]),
+            with: gradient(0x01C8FD, 0x0072FC, p(14, 124), p(160, 271))
+        )
+        context.fill(face([(214, 228), (214, 437), (148, 399), (148, 273)]), with: .color(color(0x0059FB)))
+        context.fill(
+            face([(0, 238), (148, 316), (148, 399), (0, 315)]),
+            with: gradient(0x01B4FC, 0x0067FD, p(-2, 256), p(151, 378))
+        )
+
+        // «H»: лицевая сторона и правая стойка — цветом текста, её бок — на тон мягче.
+        let isDark = scheme == .dark
+        let front = GraphicsContext.Shading.color(color(isDark ? 0xFDFDFD : 0x0F172A))
+        let side = GraphicsContext.Shading.color(color(isDark ? 0xD9E7FB : 0x334155))
+        context.fill(
+            face([(242, 7), (308, 49), (308, 159), (378, 193), (378, 279), (308, 241), (308, 393), (242, 434)]),
+            with: front
+        )
+        context.fill(face([(378, 89), (442, 125), (442, 148), (378, 166)]), with: front)
+        context.fill(face([(378, 166), (442, 148), (442, 313), (378, 352)]), with: side)
+    }
+
+    private static func color(_ rgb: UInt32) -> Color {
+        Color(
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255
+        )
     }
 }
 
-/// Знак на синей скруглённой плашке — как иконка приложения.
-struct StudentHubLogo: View {
-    var size: CGFloat = 44
+/// Название рядом со знаком — как в `logo-*.png`: «Student» цветом текста, «Hub» —
+/// голубым. Шрифт задаёт место вызова.
+struct StudentHubName: View {
+    var color: Color
 
     var body: some View {
-        StudentHubGlyph()
-            .fill(.white)
-            .padding(size * 0.2)
-            .frame(width: size, height: size)
-            .background(AuthPalette.brandBlue, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
-            .accessibilityHidden(true)
+        (Text(verbatim: "Student").foregroundStyle(color)
+            + Text(verbatim: "Hub").foregroundStyle(StudentHubMark.hubBlue))
     }
 }
 
@@ -224,11 +241,11 @@ struct StudentHubBrandHeader: View {
         VStack(alignment: .leading, spacing: isTight || keyboardShown ? Spacing.md : Spacing.xl) {
             if showsLogoRow {
                 HStack(spacing: Spacing.md) {
-                    StudentHubLogo(size: isTight ? 32 : 40)
+                    StudentHubMark()
+                        .frame(width: isTight ? 32 : 40, height: isTight ? 32 : 40)
                     if showsWordmark {
-                        Text(verbatim: "StudentHub")
-                            .font(.system(.title3, design: .rounded, weight: .bold))
-                            .foregroundStyle(AuthPalette.headerPrimary)
+                        StudentHubName(color: AuthPalette.headerPrimary)
+                            .font(.system(.title2, weight: .bold))
                     }
                 }
                 .accessibilityElement(children: .ignore)

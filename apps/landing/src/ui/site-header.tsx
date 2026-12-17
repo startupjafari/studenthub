@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ChevronRight, GraduationCap, Menu, X } from 'lucide-react'
+import { ChevronRight, Menu, X } from 'lucide-react'
 import type { Locale } from '../config/site'
 import { localePath, platformLinks } from '../config/site'
 import type { Dictionary } from '../content'
 import { AnimatePresence, EASE, motion, useReducedMotion } from './motion'
+import { BrandLogo } from './brand-logo'
 import { Container, LinkButton } from './primitives'
 import { LanguageMenu } from './language-menu'
 
@@ -183,16 +184,11 @@ export function SiteHeader({ dict, locale }: { dict: Dictionary; locale: Locale 
           выключается на тач-устройствах и под открытым меню, где стоит дороже всего. */}
       <header className="sh-header z-50 border-b border-hairline">
         <Container className="sh-header__bar flex items-center justify-between gap-2 sm:gap-4">
-          {/* items-center на строке и на самой ссылке: иконка выше строчных букв, и без
-            общего центрирования логотип оптически выпадает вверх. */}
           <a
             href={localePath(locale)}
-            className="flex items-center gap-2 rounded-md outline-none focus-visible:ring-4 focus-visible:ring-ring/20"
+            className="flex items-center rounded-md outline-none focus-visible:ring-4 focus-visible:ring-ring/20"
           >
-            <GraduationCap className="size-6 shrink-0 text-primary" aria-hidden />
-            <span className="font-display text-[0.9375rem] leading-none font-semibold tracking-[-0.02em] sm:text-base">
-              StudentHub
-            </span>
+            <BrandLogo className="h-6 sm:h-7" />
           </a>
 
           <nav className="hidden items-center gap-1 lg:flex" aria-label={dict.nav.sections}>
