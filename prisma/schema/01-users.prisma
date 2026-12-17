@@ -68,7 +68,8 @@ model User {
 
   gender    String?
   // Язык интерфейса и исходящих писем. Строкой, как profileVisibility: SSOT —
-  // SUPPORTED_LOCALES в shared-config (ru | kk | en).
+  // SUPPORTED_LOCALES в shared-config (ru | kz | en). Казахский — `kz`: код приложения, а
+  // не ISO 639-1 `kk`; переход на границе с платформой — toPlatformLanguage/fromPlatformLanguage.
   //
   // Поле обязано быть здесь, а не только в cookie NEXT_LOCALE: письмо и push уходят
   // с сервера в момент, когда у человека нет открытой вкладки, и спросить у браузера
@@ -127,6 +128,7 @@ model User {
   moderationAreas   String?   @map("moderation_areas")
 
   refreshTokens        RefreshToken[]
+  edsCredential        UserEdsCredential?
   passwordResetTokens  PasswordResetToken[]
   invitesCreated       Invite[]                @relation("InviteCreatedBy")
   invitesUsed          Invite[]                @relation("InviteUsedBy")
@@ -181,10 +183,6 @@ model User {
   messageReactions   MessageReaction[]
   chatPollVotes      ChatPollVote[]
   chatFolders        ChatFolder[]
-  // Избранные стикеры (06-chats.prisma, FavoriteSticker).
-  favoriteStickers   FavoriteSticker[]
-  // «Мои GIF» (39-chat-gifs.prisma, SavedGif).
-  savedGifs          SavedGif[]
   // «Удалить у себя»: сообщения, скрытые этим пользователем (06-chats.prisma, HiddenMessage).
   hiddenMessages     HiddenMessage[]
   // Карточки контакта в чатах, указывающие на этого пользователя (ChatContact.userId).
@@ -192,11 +190,6 @@ model User {
   // Пункты чек-листов: кто добавил и кто отметил выполненным (ChatChecklistItem).
   checklistItems     ChatChecklistItem[] @relation("ChecklistItemCreatedBy")
   checklistItemsDone ChatChecklistItem[] @relation("ChecklistItemDoneBy")
-  // Наборы стикеров: каталог, заведённый платформенным администратором, и личные наборы
-  // (StickerSet.createdById); снятые мной как модератором; добавленные себе (UserStickerSet).
-  stickerSets        StickerSet[]
-  stickerSetsRemoved StickerSet[]        @relation("StickerSetRemovedBy")
-  stickerSetsAdded   UserStickerSet[]
   // Группы (38-chat-groups.prisma): мои заявки на вступление, исключения из групп (меня и
   // мной) и история моих фото профиля.
   chatJoinRequests   ChatJoinRequest[]

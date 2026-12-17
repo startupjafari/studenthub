@@ -44,6 +44,7 @@ import { StudentIdButton } from '../../../features/show-student-id'
 import { FILE_UPLOAD } from '@studenthub/shared-config'
 import {
   fetchMe,
+  mergeMeResponse,
   removeAvatarRequest,
   removeCoverRequest,
   updateProfileRequest,
@@ -68,6 +69,7 @@ import { ProfileCompletion } from './profile-completion'
 import { ShareProfileButton } from './share-profile-button'
 import { StoryAvatarRing, type RenderHighlights, type RenderStoryViewer } from './story-avatar-ring'
 import { canCreateStory, useAuthorStories } from '../../../entities/story'
+import { openArticleWindow } from '../../../entities/profile-content'
 
 // Тяжёлые модалки (кроппер аватара на canvas, редактор статей с markdown, создание
 // поста/фото/видео/опроса) грузятся динамически — только при открытии, а не на каждом
@@ -82,10 +84,6 @@ const PhotoCreateModal = dynamic(
 )
 const VideoCreateModal = dynamic(
   () => import('./profile-create-modals').then((m) => m.VideoCreateModal),
-  { ssr: false },
-)
-const ArticleEditorModal = dynamic(
-  () => import('./article-editor-modal').then((m) => m.ArticleEditorModal),
   { ssr: false },
 )
 const PollCreateModal = dynamic(
@@ -157,6 +155,8 @@ export function UserProfile({
   const quickCreate = (kind: CreateKind): void => {
     if (kind === 'photo') photoInputRef.current?.click()
     else if (kind === 'video') videoInputRef.current?.click()
+    // Статью пишут в окне редактора поверх профиля.
+    else if (kind === 'article') openArticleWindow({ mode: 'new', as: 'user' })
     else setCreateModal(kind)
   }
 
@@ -180,7 +180,7 @@ export function UserProfile({
   const updateMut = useMutation({
     mutationFn: updateProfileRequest,
     onSuccess: (data) => {
-      qc.setQueryData(userKeys.me(), data)
+      qc.setQueryData(userKeys.me(), mergeMeResponse(data))
       setEditing(false)
       toast.success(t('saved'))
     },
@@ -284,9 +284,6 @@ export function UserProfile({
       {createModal === 'video' && pickedFile && (
         <VideoCreateModal userId={u.id} initialFile={pickedFile} onClose={closeCreate} />
       )}
-      {createModal === 'article' && (
-        <ArticleEditorModal userId={u.id} onClose={() => setCreateModal(null)} />
-      )}
       {createModal === 'poll' && (
         <PollCreateModal userId={u.id} onClose={() => setCreateModal(null)} />
       )}
@@ -347,7 +344,7 @@ function ProfileHeader({
   const uploadMut = useMutation({
     mutationFn: (f: File) => uploadAvatarRequest(f),
     onSuccess: (data) => {
-      qc.setQueryData(userKeys.me(), data)
+      qc.setQueryData(userKeys.me(), mergeMeResponse(data))
       // Стор сессии — второй потребитель аватара: без этого композер комментариев
       // и чат до перезагрузки рисовали бы прежнюю картинку.
       syncSessionUser(data)
@@ -360,7 +357,7 @@ function ProfileHeader({
   const uploadCoverMut = useMutation({
     mutationFn: (f: File) => uploadCoverRequest(f),
     onSuccess: (data) => {
-      qc.setQueryData(userKeys.me(), data)
+      qc.setQueryData(userKeys.me(), mergeMeResponse(data))
       setCoverCropFile(null)
       toast.success(t('coverUpdated'))
     },
@@ -370,7 +367,7 @@ function ProfileHeader({
   const removeCoverMut = useMutation({
     mutationFn: removeCoverRequest,
     onSuccess: (data) => {
-      qc.setQueryData(userKeys.me(), data)
+      qc.setQueryData(userKeys.me(), mergeMeResponse(data))
       toast.success(t('coverRemoved'))
     },
     onError: (e) => toast.error(tErr(errCode(e))),
@@ -379,7 +376,7 @@ function ProfileHeader({
   const removeAvatarMut = useMutation({
     mutationFn: removeAvatarRequest,
     onSuccess: (data) => {
-      qc.setQueryData(userKeys.me(), data)
+      qc.setQueryData(userKeys.me(), mergeMeResponse(data))
       syncSessionUser(data)
       toast.success(t('avatarRemoved'))
     },

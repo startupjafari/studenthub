@@ -12,6 +12,7 @@ import type {
   UpdateAcademicRecordInput,
 } from '@studenthub/shared-schemas'
 import type { Role } from '@studenthub/shared-types'
+import type { Locale } from '@studenthub/shared-config'
 import { api, getPaged } from '../../../shared/api'
 import { requestFile, type DownloadedFile } from '../../../shared/lib'
 import type { MeResponse, Paged } from '../../../shared/api'
@@ -30,6 +31,18 @@ export const userKeys = {
 export async function fetchMe(): Promise<MeResponse> {
   const { data } = await api.get<MeResponse>('/users/me')
   return data
+}
+
+/**
+ * Обновление кэша своего профиля ответом `PATCH /users/me` и соседних маршрутов (аватар,
+ * обложка). Они отдают карточку БЕЗ `eds` — привязанную ЭЦП возвращает только
+ * `GET /users/me`. Положи такой ответ в кэш как есть — привязка «пропала» бы с экрана
+ * настроек до следующего перезапроса, поэтому прежнее `eds` переносим.
+ *
+ * `qc.setQueryData(userKeys.me(), mergeMeResponse(data))`
+ */
+export function mergeMeResponse(next: MeResponse): (prev: MeResponse | undefined) => MeResponse {
+  return (prev) => ('eds' in next || prev === undefined ? next : { ...next, eds: prev.eds })
 }
 
 // Статус присутствия пользователя (в сети / не в сети) — снапшот; живые апдейты через WS.
@@ -240,7 +253,7 @@ export async function fetchUsers(
  */
 export async function exportUsers(
   query: Partial<UserListQueryInput>,
-  locale: string,
+  locale: Locale,
   format: 'xlsx' | 'csv' = 'xlsx',
 ): Promise<DownloadedFile> {
   return requestFile('/users/export', { ...query, format, locale })
@@ -250,7 +263,7 @@ export async function exportUsers(
  * Машинная выгрузка СВОИХ персональных данных (Ф14.6). Формат один — JSON: файл читают
  * и человек, и программа, а таблицей разнородные разделы архива не ложатся.
  */
-export async function exportMyData(locale: string): Promise<DownloadedFile> {
+export async function exportMyData(locale: Locale): Promise<DownloadedFile> {
   return requestFile('/me/export', { locale })
 }
 
@@ -277,6 +290,15 @@ export async function unblockUserRequest(id: string): Promise<void> {
  */
 export async function resetUserTwoFactorRequest(id: string, code: string): Promise<void> {
   await api.post(`/users/${id}/2fa/reset`, { code })
+}
+
+/**
+ * Сброс привязки ЭЦП (потерян или скомпрометирован ключ) — по образцу сброса 2FA: строго
+ * младшему по роли, с кодом СВОЕГО второго фактора. Сессии человека сервер не гасит. У кого
+ * ЭЦП не привязана — `400 BAD_REQUEST`.
+ */
+export async function resetUserEdsRequest(id: string, code: string): Promise<void> {
+  await api.post(`/users/${id}/eds/reset`, { code })
 }
 
 /**

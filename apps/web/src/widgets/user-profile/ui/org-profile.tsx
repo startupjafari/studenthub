@@ -20,7 +20,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { FILE_UPLOAD } from '@studenthub/shared-config'
-import { contentOwnerKey, type ContentOwner } from '../../../entities/profile-content'
+import {
+  contentOwnerKey,
+  openArticleWindow,
+  type ContentOwner,
+} from '../../../entities/profile-content'
 import {
   Avatar,
   AvatarFallback,
@@ -62,10 +66,6 @@ const PhotoCreateModal = dynamic(
 )
 const VideoCreateModal = dynamic(
   () => import('./profile-create-modals').then((m) => m.VideoCreateModal),
-  { ssr: false },
-)
-const ArticleEditorModal = dynamic(
-  () => import('./article-editor-modal').then((m) => m.ArticleEditorModal),
   { ssr: false },
 )
 const PollCreateModal = dynamic(
@@ -188,6 +188,8 @@ export function OrgProfile({
   const quickCreate = (kind: CreateKind): void => {
     if (kind === 'photo') photoInputRef.current?.click()
     else if (kind === 'video') videoInputRef.current?.click()
+    // Статью пишут в окне редактора поверх страницы.
+    else if (kind === 'article') openArticleWindow({ mode: 'new', as: owner.kind })
     else setCreateModal(kind)
   }
   const closeCreate = (): void => {
@@ -256,9 +258,6 @@ export function OrgProfile({
             )}
             {createModal === 'video' && pickedFile && (
               <VideoCreateModal userId={owner.id} initialFile={pickedFile} onClose={closeCreate} />
-            )}
-            {createModal === 'article' && (
-              <ArticleEditorModal userId={owner.id} onClose={closeCreate} />
             )}
             {createModal === 'poll' && <PollCreateModal userId={owner.id} onClose={closeCreate} />}
           </>

@@ -495,7 +495,7 @@ export class DataExportService {
     userId: string,
     take: number,
   ): Promise<Record<string, ExportSection>> {
-    const [avatarPhotos, chatJoinRequests, chatRemovals, stickerSets] = await Promise.all([
+    const [avatarPhotos, chatJoinRequests, chatRemovals] = await Promise.all([
       this.prisma.avatarPhoto.findMany({
         where: { userId },
         select: { url: true, createdAt: true },
@@ -514,27 +514,11 @@ export class DataExportService {
         orderBy: { removedAt: 'desc' },
         take,
       }),
-      // Свои наборы стикеров (личные, kind USER) — и удалённые, и снятые модерацией: это
-      // созданное человеком содержимое. Наборы каталога, заведённые админом, — его работа.
-      this.prisma.stickerSet.findMany({
-        where: { createdById: userId, kind: 'USER' },
-        select: {
-          title: true,
-          slug: true,
-          createdAt: true,
-          deletedAt: true,
-          removedAt: true,
-          _count: { select: { stickers: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take,
-      }),
     ])
     return {
       avatarPhotos: section(avatarPhotos, SECTION_LIMIT),
       chatJoinRequests: section(chatJoinRequests, SECTION_LIMIT),
       chatRemovals: section(chatRemovals, SECTION_LIMIT),
-      stickerSets: section(stickerSets, SECTION_LIMIT),
     }
   }
 
@@ -799,7 +783,7 @@ export class DataExportService {
 
   /**
    * Обращения к вузу и платформе: жалобы, предупреждения модерации, поддержка, записи в
-   * деканат, консультации, привязка Telegram, приглашение, по которому человек пришёл.
+   * деканат, консультации, привязка Telegram и ЭЦП, приглашение, по которому человек пришёл.
    */
   private async collectServices(
     userId: string,
@@ -812,6 +796,7 @@ export class DataExportService {
       appointments,
       consultations,
       telegram,
+      eds,
       inviteUsed,
       notificationSettings,
       libraryLoans,
@@ -882,6 +867,22 @@ export class DataExportService {
           linkedAt: true,
           lastSeenAt: true,
           revokedAt: true,
+        },
+        take: 1,
+      }),
+      // Привязка ЭЦП (вход по ЭЦП, §8.3): чей ключ, когда привязан и когда им входили. Хэша
+      // ИИН нет — это ключ поиска при входе, а не сведения о человеке; полного ИИН нет и в базе.
+      this.prisma.userEdsCredential.findMany({
+        where: { userId },
+        select: {
+          iinLast4: true,
+          subjectCn: true,
+          orgBin: true,
+          certSerial: true,
+          certIssuer: true,
+          certNotAfter: true,
+          linkedAt: true,
+          lastUsedAt: true,
         },
         take: 1,
       }),
@@ -967,6 +968,7 @@ export class DataExportService {
         telegram.map((t) => ({ ...t, telegramId: t.telegramId.toString() })),
         SECTION_LIMIT,
       ),
+      eds: section(eds, SECTION_LIMIT),
       inviteUsed: section(inviteUsed, SECTION_LIMIT),
       notificationSettings: section(notificationSettings, SECTION_LIMIT),
       libraryLoans: section(libraryLoans, SECTION_LIMIT),
@@ -1374,20 +1376,6 @@ export const USER_RELATIONS: Readonly<Record<string, { section: string } | { exc
     'ChatContact.userId': {
       excluded: 'карточка контакта, которую отправил другой человек; сервер поле не заполняет',
     },
-    // Свои наборы стикеров — раздел; наборы каталога, заведённые админом, туда не попадают.
-    'StickerSet.createdById': { section: 'stickerSets' },
-    'StickerSet.removedById': {
-      excluded: 'решение модератора о чужом наборе — данные автора набора и вуза',
-    },
-    'UserStickerSet.userId': {
-      excluded: 'служебная настройка панели: какие наборы стикеров показывать, только id наборов',
-    },
-    'FavoriteSticker.userId': {
-      excluded: 'служебная настройка интерфейса: только id стикеров каталога платформы',
-    },
-    'SavedGif.userId': {
-      excluded: 'подборка «Мои GIF»: копии чужих анимаций из переписки, своего содержимого нет',
-    },
     'ScheduledMessage.senderId': { section: 'scheduledMessages' },
     'AvatarPhoto.userId': { section: 'avatarPhotos' },
     'ChatJoinRequest.userId': { section: 'chatJoinRequests' },
@@ -1445,6 +1433,7 @@ export const USER_RELATIONS: Readonly<Record<string, { section: string } | { exc
     'Resume.userId': { section: 'resume' },
     'ReleaseView.userId': { excluded: 'служебная отметка интерфейса «что нового» о версии' },
     'TelegramAccount.userId': { section: 'telegram' },
+    'UserEdsCredential.userId': { section: 'eds' },
     'UniversityDemoRequest.reviewedById': { excluded: STAFF_WORK },
     'Story.authorId': { section: 'stories' },
     'StoryPollVote.userId': { section: 'storyPollVotes' },
@@ -1504,7 +1493,6 @@ export const SCALAR_ID_FIELDS: Readonly<
   },
   'DocumentEvent.actorId': { section: 'documentEvents' },
   'DocumentExport.userId': { section: 'exports' },
-  'SavedGif.sourceFileId': { notUser: 'id вложения-источника «Моих GIF», не человек' },
   'Chat.createdById': { section: 'supportTickets' },
   'Chat.requestPendingForId': {
     excluded: 'служебная отметка запроса на переписку; сам чат — в разделе chats',

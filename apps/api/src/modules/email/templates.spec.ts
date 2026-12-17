@@ -2,6 +2,7 @@ import {
   renderCompanyInvite,
   renderDemoApproved,
   renderDemoRejected,
+  renderEdsLinked,
   renderInvite,
   renderNotification,
   renderPasswordReset,
@@ -102,6 +103,22 @@ describe('email templates', () => {
     const r = renderTwoFactorReset({ to: 'a@b.c', firstName: 'Aliya', locale: 'en' })
     expect(r.subject).toBe('Two-factor authentication turned off')
   })
+
+  it('eds-linked: чей ключ привязан, без кнопки и с подсказкой на случай чужой привязки', () => {
+    const r = renderEdsLinked({ to: 'a@b.c', firstName: 'Алия', subjectCn: 'АБИШЕВА <b>АЛИЯ</b>' })
+    expect(r.subject).toContain('ЭЦП')
+    expect(r.html).toContain('Алия')
+    // ФИО из сертификата — чужая строка: в html только экранированной.
+    expect(r.html).toContain('АБИШЕВА &lt;b&gt;АЛИЯ&lt;/b&gt;')
+    expect(r.html).not.toContain('<b>АЛИЯ</b>')
+    expect(r.html).not.toContain('Если кнопка не открывается')
+    expect(r.text).toContain('смените пароль')
+  })
+
+  it('eds-linked: письмо на языке получателя', () => {
+    const r = renderEdsLinked({ to: 'a@b.c', firstName: 'Aliya', subjectCn: 'X', locale: 'kz' })
+    expect(r.subject).toBe('Тіркелгіге ЭЦҚ байланыстырылды')
+  })
 })
 
 // Язык письма (§ПДн, Закон РК «О языках»). Приглашение и уведомления — официальная
@@ -124,8 +141,9 @@ describe('язык письма', () => {
   })
 
   it('казахский: тема, каркас и текстовая версия', () => {
-    const r = renderInvite({ ...invite, locale: 'kk' })
+    const r = renderInvite({ ...invite, locale: 'kz' })
     expect(r.subject).toBe('StudentHub платформасына шақыру')
+    // Атрибут lang — тег платформы (BCP 47): казахский там `kk`, а не код приложения `kz`.
     expect(r.html).toContain('<html lang="kk">')
     expect(r.html).toContain('Шақыруды қабылдау')
     expect(r.html).toContain('автоматты хаты')
@@ -154,7 +172,7 @@ describe('язык письма', () => {
       firstName: 'Алия',
       notificationTitle: 'Жаңа тапсырма',
       notificationBody: 'Математика: Лаб. 3',
-      locale: 'kk',
+      locale: 'kz',
     })
     // Заголовок и тело приходят уже отрисованными процессором уведомлений — их не трогаем.
     expect(r.subject).toBe('Жаңа тапсырма')
