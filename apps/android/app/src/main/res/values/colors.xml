@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Цвета окна до первого кадра Compose и фон иконки. Совпадают с LaunchBackground в iOS
-  и с theme_color веба; токены дизайн-системы приходят задачей «Дизайн-ядро».
+  Цвета окна до первого кадра Compose и фон иконки. Окно совпадает с LaunchBackground
+  в iOS; фон иконки — тот же тёмный #0F172A, что у иконок веба (PWA) и iOS. Токены
+  дизайн-системы приходят задачей «Дизайн-ядро».
 -->
 <resources>
     <color name="launch_background">#FFFFFF</color>
-    <color name="brand_primary">#2563EB</color>
-    <color name="brand_on_primary">#FFFFFF</color>
-    <color name="brand_primary_container">#BFDBFE</color>
+    <color name="launcher_background">#0F172A</color>
 </resources>

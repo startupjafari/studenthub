@@ -113,8 +113,9 @@ struct QRCodeView: View {
                 Path(roundedRect: badgeRect, cornerRadius: badge * 0.26, style: .continuous),
                 with: .color(.white)
             )
-            let glyph = badgeRect.insetBy(dx: badge * 0.17, dy: badge * 0.17)
-            context.fill(StudentHubGlyph().path(in: glyph), with: .color(AuthPalette.brandBlue))
+            // Подложка белая в любой теме — знак в светлом варианте, с тёмно-синей «H».
+            let mark = badgeRect.insetBy(dx: badge * 0.17, dy: badge * 0.17)
+            StudentHubMark.draw(in: context, rect: mark, scheme: .light)
         }
         .aspectRatio(1, contentMode: .fit)
         // Тихая зона уже внутри картинки сервера (2 модуля) — подложке хватает узкого поля.
