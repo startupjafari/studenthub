@@ -30,7 +30,7 @@ import {
 import { saveFile, toApiError } from '../../../shared/lib'
 import { toast } from 'sonner'
 
-// Тяжёлый recharts — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
+// Полотна графиков (Jafari Charts) — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
 const BarChart = dynamic(() => import('../../../shared/ui/chart/bar-chart'), {
   ssr: false,
   loading: () => <Skeleton className="h-56 w-full" />,

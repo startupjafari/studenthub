@@ -242,7 +242,17 @@ const nextConfig = {
   // `dynamicOnHover` включает проп `unstable_dynamicOnHover` у Link (ссылки меню — NavLink):
   // без флага проп молча ничего не делает (process.env.__NEXT_DYNAMIC_ON_HOVER в
   // next/dist/client/components/links.js), и наведение не подгружало страницу.
-  experimental: { staleTimes: { dynamic: 30 }, dynamicOnHover: true, inlineCss: true },
+  //
+  // `optimizePackageImports` для Jafari Charts: пакет — бочка из семейств графиков
+  // (линии и полосы, воронка, круговые…), и без оптимизации импорт одного полотна тянул бы
+  // в чанк всю библиотеку. С ней в чанк попадает только семейство, из которого импортируют
+  // (замер авторов библиотеки на Next 15: 41 КБ JS маршрута против 74 КБ).
+  experimental: {
+    staleTimes: { dynamic: 30 },
+    dynamicOnHover: true,
+    inlineCss: true,
+    optimizePackageImports: ['@jafari/charts'],
+  },
   // Линтинг — отдельным шагом (root ESLint / CI), не во время next build.
   eslint: { ignoreDuringBuilds: true },
   // Минимальный self-contained сервер для production-образа (docker/apps/web/Dockerfile).

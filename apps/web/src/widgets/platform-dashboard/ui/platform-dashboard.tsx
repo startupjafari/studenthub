@@ -39,17 +39,15 @@ import {
   HOUR_LABELS,
   WEEKDAYS,
   averageDay,
-  categoryRowHeight,
   useChartTheme,
   useSeriesToggle,
   weekdayAverages,
 } from '../../../shared/ui/chart'
 import { useInView } from './use-in-view'
-import { Sparkline } from './sparkline'
 import { ChartLegend, Meter, StatTile } from './primitives'
 import { useCountUp } from '../../../shared/lib'
 
-// Тяжёлый recharts — только на клиенте (FRONTEND_RULES §4, §11), со скелетоном.
+// Полотна графиков (Jafari Charts) — только на клиенте (FRONTEND_RULES §4, §11), со скелетоном.
 const loading = (h: number) => () => <Skeleton className="w-full" style={{ height: h }} />
 const LineChart = dynamic(() => import('../../../shared/ui/chart/line-chart'), {
   ssr: false,
@@ -62,6 +60,11 @@ const BarChart = dynamic(() => import('../../../shared/ui/chart/bar-chart'), {
 const StackedBarChart = dynamic(() => import('../../../shared/ui/chart/stacked-bar-chart'), {
   ssr: false,
   loading: loading(200),
+})
+// Скелетон занимает слот спарклайна в плитке целиком (`h-7 w-24`), плитка не прыгает.
+const Sparkline = dynamic(() => import('../../../shared/ui/chart/sparkline'), {
+  ssr: false,
+  loading: () => <Skeleton className="size-full" />,
 })
 
 /**
@@ -543,10 +546,9 @@ function UniversitiesModal({ items, onClose }: { items: UniversitySize[]; onClos
         <BarChart
           ariaLabel={t('sizeTitle')}
           palette={palette}
-          // Высота дорожки — по самой длинной подписи, а не жёсткие 34px: названия
-          // вузов переносятся на три строки, и подписи соседних полос наезжали друг
-          // на друга (видно было на «Актюбинском юридическом институте»).
-          height={Math.max(180, items.length * categoryRowHeight(names) + 40)}
+          // Дорожка той же высоты, что и на карточке: полотно не переносит длинное
+          // название вуза, а обрезает его по ширине оси — полное остаётся в подсказке.
+          height={Math.max(180, items.length * 34 + 40)}
           labels={names}
           values={items.map((u) => u.total)}
           // Подпись ряда в подсказке: без неё при наведении стояло одно число без

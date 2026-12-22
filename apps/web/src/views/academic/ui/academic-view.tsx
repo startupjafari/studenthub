@@ -33,7 +33,7 @@ import {
   useAssignmentsLive,
 } from '../../../entities/assignment'
 
-// Тяжёлый recharts — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
+// Полотна графиков (Jafari Charts) — только на клиенте, со скелетоном (FRONTEND_RULES §4, §11).
 const BarChart = dynamic(() => import('../../../shared/ui/chart/bar-chart'), {
   ssr: false,
   loading: () => <Skeleton className="h-64 w-full" />,

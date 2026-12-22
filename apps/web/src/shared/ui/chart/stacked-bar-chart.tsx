@@ -1,27 +1,21 @@
 'use client'
 
 import { useMemo } from 'react'
-import {
-  Bar,
-  BarChart as RBarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import { seriesOpacity, toRows, topVisibleKey, type ChartSeries } from './chart-data'
+import { StackedBarChart as JcStackedBarChart } from '@jafari/charts'
+import { hiddenKeys, integerTickCount, toRows, type ChartSeries } from './chart-data'
 import type { ChartPalette } from './palette'
-import { useReducedMotion } from './use-reduced-motion'
-import { ANIMATION_MS, CHART_MARGIN, ChartTooltip, axisProps } from './chart-kit'
+import { CHART_ANIMATION, ChartTooltip, useChartKitTheme, useChartLocale } from './chart-kit'
 
 export type { ChartSeries as StackSeries }
 
-const STACK_ID = 'status'
+/** Строка данных для типизации полотна: ключи серий — числовые поля (см. line-chart). */
+type PlotRow = Record<string, number>
 
 // Стековые колонки для «часть-целое по корзинам»: статусы инвайтов по неделям.
 // Цвета сегментов — статусная палитра (это состояния, не серии), поэтому в легенде
-// они обязательно с подписью, а не одним цветом.
+// они обязательно с подписью, а не одним цветом. Скругление верха стека и зазор цветом
+// карточки между сегментами полотно рисует само — и переносит скругление на новую
+// верхнюю серию, когда прежнюю выключили в легенде.
 export default function StackedBarChart({
   labels,
   series,
@@ -40,44 +34,53 @@ export default function StackedBarChart({
   totalLabel?: string
   focus?: string | null
 }) {
-  const reduced = useReducedMotion()
+  const theme = useChartKitTheme(palette)
+  const { locale, nf } = useChartLocale()
   const rows = useMemo(() => toRows(labels, series), [labels, series])
-  // Скругление верха — у той серии, что сейчас сверху стека, а не у последней в массиве.
-  const top = topVisibleKey(series)
+  const config = useMemo(
+    () => series.map((s) => ({ key: s.key, label: s.label, color: s.color })),
+    [series],
+  )
+  const visible = series.filter((s) => !s.hidden)
+
+  // Высота колонки — сумма видимых сегментов: по ней и считаем, дробить ли шаг оси.
+  const totals = labels.map((_, i) =>
+    visible.reduce((acc, s) => acc + (Number(rows[i]?.[s.key] ?? 0) || 0), 0),
+  )
 
   return (
-    <div style={{ height }} role="group" aria-label={ariaLabel}>
-      <ResponsiveContainer width="100%" height="100%">
-        <RBarChart data={rows} margin={CHART_MARGIN} title={ariaLabel}>
-          <CartesianGrid stroke={palette.grid} vertical={false} />
-          <XAxis dataKey="label" {...axisProps(palette)} minTickGap={16} />
-          <YAxis {...axisProps(palette)} width={36} allowDecimals={false} tickCount={5} />
-          <Tooltip
-            cursor={{ fill: palette.axis, fillOpacity: 0.12 }}
-            content={(props) => <ChartTooltip {...props} total totalLabel={totalLabel} />}
-            isAnimationActive={false}
+    <JcStackedBarChart<PlotRow>
+      data={rows as unknown as PlotRow[]}
+      xKey="label"
+      series={config}
+      height={height}
+      title={ariaLabel}
+      theme={theme}
+      locale={locale}
+      animation={CHART_ANIMATION}
+      legend={false}
+      hiddenSeries={hiddenKeys(series)}
+      highlightedSeries={focus}
+      barRadius={4}
+      maxBarSize={24}
+      xAxis={{ type: 'category' }}
+      yAxis={{ tickCount: integerTickCount(totals) }}
+      valueFormatter={(v) => nf.format(v)}
+      tooltip={{
+        render: (data, active) => (
+          <ChartTooltip
+            title={data.title}
+            items={data.rows.map((r) => ({
+              key: r.key,
+              label: r.label,
+              value: r.value,
+              color: r.color,
+            }))}
+            total={nf.format(totals[active.position] ?? 0)}
+            totalLabel={totalLabel}
           />
-          {series.map((s) => (
-            <Bar
-              key={s.key}
-              dataKey={s.key}
-              name={s.label}
-              stackId={STACK_ID}
-              hide={s.hidden}
-              fill={s.color}
-              fillOpacity={seriesOpacity(s.key, focus)}
-              // Волосяная обводка цветом поверхности разделяет сегменты стека: краска
-              // та же, что у фона карточки, то есть визуально это зазор, а не рамка.
-              stroke={palette.surface}
-              strokeWidth={1}
-              radius={s.key === top ? [4, 4, 0, 0] : 0}
-              maxBarSize={24}
-              isAnimationActive={!reduced}
-              animationDuration={ANIMATION_MS}
-            />
-          ))}
-        </RBarChart>
-      </ResponsiveContainer>
-    </div>
+        ),
+      }}
+    />
   )
 }

@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  categoryAxisWidth,
-  seriesOpacity,
-  toRows,
-  topVisibleKey,
-  type ChartSeries,
-} from './chart-data'
+import { hiddenKeys, integerTickCount, toRows, type ChartSeries } from './chart-data'
 
 function series(over: Partial<ChartSeries> & { key: string }): ChartSeries {
   return { label: over.key, color: '#000000', values: [], ...over }
@@ -37,50 +31,42 @@ describe('toRows', () => {
   })
 
   it('скрытые серии остаются в строках', () => {
-    // Их прячет `hide` на самой линии: когда серию включают обратно, данные уже
-    // есть и повторной анимации входа не происходит.
+    // Их прячет `hiddenSeries` полотна: когда серию включают обратно, данные уже есть
+    // и повторной анимации входа не происходит.
     const rows = toRows(['пн'], [series({ key: 'wau', values: [7], hidden: true })])
     expect(rows[0]?.wau).toBe(7)
   })
 })
 
-describe('topVisibleKey', () => {
-  const stack = [series({ key: 'USED' }), series({ key: 'PENDING' }), series({ key: 'EXPIRED' })]
-
-  it('верх стека — последняя видимая серия', () => {
-    expect(topVisibleKey(stack)).toBe('EXPIRED')
-  })
-
-  it('при выключении верхней скругление переходит к следующей', () => {
-    const withHidden = stack.map((s) => (s.key === 'EXPIRED' ? { ...s, hidden: true } : s))
-    expect(topVisibleKey(withHidden)).toBe('PENDING')
-  })
-
-  it('без видимых серий верха нет', () => {
-    expect(topVisibleKey(stack.map((s) => ({ ...s, hidden: true })))).toBeNull()
+describe('hiddenKeys', () => {
+  it('отдаёт ключи серий, выключенных в легенде', () => {
+    expect(
+      hiddenKeys([
+        series({ key: 'dau' }),
+        series({ key: 'wau', hidden: true }),
+        series({ key: 'mau', hidden: false }),
+      ]),
+    ).toEqual(['wau'])
   })
 })
 
-describe('seriesOpacity', () => {
-  it('без наведения все серии в полную краску', () => {
-    expect(seriesOpacity('dau', null)).toBe(1)
+describe('integerTickCount', () => {
+  it('на маленьком целом максимуме не дробит шаг оси', () => {
+    // Максимум 2 заявки: деления 0 · 1 · 2, а не 0 · 0,5 · 1 · 1,5 · 2.
+    expect(integerTickCount([0, 2, 1])).toBe(2)
+    expect(integerTickCount([3, null, 1])).toBe(3)
   })
 
-  it('наведённая остаётся, остальные уходят в фон', () => {
-    expect(seriesOpacity('dau', 'dau')).toBe(1)
-    expect(seriesOpacity('wau', 'dau')).toBeLessThan(1)
-  })
-})
-
-describe('categoryAxisWidth', () => {
-  it('растёт вместе с самой длинной подписью', () => {
-    expect(categoryAxisWidth(['Пн'])).toBeLessThan(
-      categoryAxisWidth(['Казахский национальный университет']),
-    )
+  it('на большом максимуме оставляет обычные пять делений', () => {
+    expect(integerTickCount([120, 340, 90])).toBe(5)
   })
 
-  it('ограничена с обеих сторон — полосы не съедает и подписи не режет', () => {
-    expect(categoryAxisWidth([])).toBe(64)
-    expect(categoryAxisWidth(['я'.repeat(200)])).toBe(220)
+  it('дробные ряды не трогает — там дробный шаг честен', () => {
+    expect(integerTickCount([0.4, 1.2])).toBe(5)
+  })
+
+  it('пустой или нулевой ряд даёт одно деление, а не ноль', () => {
+    expect(integerTickCount([])).toBe(1)
+    expect(integerTickCount([0, 0, null])).toBe(1)
   })
 })

@@ -41,13 +41,19 @@
 | Realtime | `socket.io-client` через единый провайдер | Несколько сокет-соединений, polling |
 | Иконки | `lucide-react` | Прочие наборы, SVG-инлайн копипастой |
 | Даты | `date-fns` + локаль | `moment`, ручное форматирование строк |
-| Графики | `recharts` через `next/dynamic`, набор в `shared/ui/chart` | Синхронный импорт чартов, второй чарт-движок, своя обёртка вместо `shared/ui/chart` |
+| Графики | Jafari Charts (`@jafari/charts`) через `next/dynamic`, набор в `shared/ui/chart` | Синхронный импорт чартов, второй чарт-движок (в том числе `recharts`), своя обёртка вместо `shared/ui/chart` |
 | i18n | `next-intl` | Хардкод строк в JSX |
 | PWA | `@ducanh2912/next-pwa` | Ручной service worker |
 
 > Фактически (2026-11): `date-fns` в зависимостях `apps/web` нет — даты форматируются через
 > `Intl` (`toLocale*`, `Intl.DateTimeFormat`) и `useFormatter` из `next-intl`, пояс вуза —
 > `shared/lib/tz-date.ts`.
+
+> Фактически (2026-11): Jafari Charts 0.1.0 ещё не опубликован в npm и ставится из архивов
+> `vendor/jafari-charts` через `pnpm.overrides` корневого `package.json` — временно, до
+> публикации. Пакет стоит в `experimental.optimizePackageImports` (`next.config.mjs`): без
+> этого импорт одного полотна тянет в чанк все семейства графиков библиотеки. Как устроен
+> набор и какие правила у полотен — `docs/DESIGN_SYSTEM.md` §12.
 
 **Категорически запрещено:** `localStorage` / `sessionStorage` для токенов и любых данных сессии.
 
