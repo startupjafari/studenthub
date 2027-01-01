@@ -21,7 +21,7 @@ let package = Package(
         .library(name: "StudentHub", targets: ["StudentHub"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.0"),
+        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.1"),
         .package(url: "https://github.com/socketio/socket.io-client-swift", exact: "16.1.1"),
     ],
     targets: [
